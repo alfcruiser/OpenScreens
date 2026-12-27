@@ -3,6 +3,330 @@
 Notable changes to OpenScreens. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.11.0
+
+- **The iPhone and iPad app comes to the App Store, with one thing to buy.**
+  It is free to download there, and all of it is free but one thing: High
+  Performance, the mode with a Mac's sound and its picture as video, runs
+  for 20 minutes a day in it. Then the session goes on in Standard, which has
+  no sound, shows the Mac's desktop in its own size instead of one that fits
+  the screen, and does not encrypt the picture, the clipboard and files you
+  send. A session of your own on a Mac somebody else is using ends instead,
+  since Standard would show their screen. OpenScreens Pro takes the limit away. It is
+  bought once, is no subscription, and is there on every iPhone and iPad
+  with the same Apple Account.
+  [Why, and what else changes](https://github.com/burakgon/OpenScreens#openscreens-pro).
+  <!-- only where Pro is sold -->
+- **Nothing is sold in the Mac app.** The iPhone and iPad app comes to the App
+  Store as a free download with
+  [one thing to buy in it](https://github.com/burakgon/OpenScreens#openscreens-pro).
+  The Mac app, the Linux app and an app built from the source have all of it
+  and no limit, as before.
+  <!-- not where Pro is sold -->
+- **The privacy policy has changed for whoever buys it.** The purchase is
+  recorded with RevenueCat, which keeps count of sales.
+  [The policy](https://github.com/burakgon/OpenScreens/blob/main/PRIVACY.md#if-you-buy-openscreens-pro)
+  says what is in that record. Nothing is sent about anybody who buys
+  nothing.
+  <!-- only where Pro is sold -->
+- **Your network is asked for when you look.** An iPhone or iPad asked
+  whether OpenScreens may find devices on the local network as soon as the
+  app was first opened. It now asks when Nearby is opened, or when you
+  connect to a computer there.
+- **Sound on iPhone and iPad.** The app lets go of the device's sound once
+  you have left it and nothing is playing. With Picture in Picture up the
+  sound goes on, and a session that connects again no longer takes it away
+  from the window.
+- **Your own session stays yours.** On a Mac somebody else is using, High
+  Performance gives you a session of your own. Over a network that did not
+  carry it, that could turn into Standard by itself, which shows the screen
+  of whoever is at the Mac. It stays as it is, or ends and says why.
+- **What you have open stays open.** On an iPhone or iPad, a text half
+  written in Type Text and files being copied in Browse Files were gone when
+  the session had to connect again.
+- **Said once.** In the shortcuts menu for Windows and Linux, Ctrl+Alt+Del
+  and Print Screen were written twice, as the name and as the keys.
+
+## 1.10.0
+
+- **A computer to try it on.** Try the Demo Computer opens a small computer
+  that the app draws by itself. There is text to write and to copy, something
+  to draw on, a tune to hear and a recorder for the microphone, so typing,
+  touch, the clipboard, sound and Picture in Picture can be tried with no
+  other computer and no network. It is in a library that is still empty, in
+  Settings on iPhone and iPad, and in the Help menu on a Mac.
+- **See that your microphone is heard, and mute it.** For as long as a
+  program on a Windows PC records you, there is a red microphone in the
+  session, and in its Picture in Picture window. A press on the one in the
+  session mutes it, as ⌃⌥⌘M does on a Mac, and another lets you be heard
+  again. While it is muted the microphone is closed, and the program there
+  goes on and hears nothing. Not tried yet with a real microphone.
+- **Whose work is in the app, and what it does with your data.** Settings
+  shows the license of every part of the app in full, and links to the new
+  [privacy policy](https://github.com/burakgon/OpenScreens/blob/main/PRIVACY.md).
+  In short: OpenScreens collects nothing.
+- **Put right on iPhone and iPad.** Settings has a Done button. The fields
+  of a computer say what they are for once something is written in them, too.
+  Save Image keeps a screenshot of a session among your photos. A menu opened
+  in the first seconds of a session no longer closes by itself, and with
+  VoiceOver or Switch Control the controls stay. The card that asked for a
+  star is gone. What's New leaves out what only the other apps have, and the
+  notes of all releases are in Settings.
+- **Your keyboards stay yours.** On iPhone and iPad the app looked up which
+  keyboards you have, to name a layout to a Windows PC. It goes by the
+  languages of your device now, and what you type arrives as before.
+
+## 1.9.0
+
+- **A Windows PC's sound, and your voice there.** Over Remote Desktop, what
+  Windows plays now comes out of your Mac, iPhone or iPad, or out of the PC,
+  or nowhere, as the PC's settings here say. Turn the microphone on for a
+  PC, and Teams, Zoom or whatever else runs there has it as a recording
+  device. They hear it while they record and at no other time, and both ways
+  work at once. Windows sends the sound compressed, 23 ms at a time, and
+  about 60 ms of it wait here, more for a while after the network has
+  faltered. Asked for by choodique in #32. Tried with Windows 11 and with
+  xrdp by playing tones and recording them, which came through whole, and
+  with calls over WebRTC in Edge on Windows 11: both sides could talk at
+  once, and a tone was back 0.17 s after it was sent, with no network in
+  between. A real microphone, Teams and Zoom have not been tried.
+- **Your folders as drives on a Windows PC.** Folders chosen in a PC's
+  settings are drives under its This PC, to read and write or only to read,
+  and can be added, taken away and made read only while you are connected.
+  File Explorer and programs open, copy, rename and delete in them as on any
+  disk, and files keep their dates. The PC gets at nothing outside of them:
+  no name leads up and out, and no symbolic link is followed. Which folders
+  a computer has stays on this device, not in iCloud and not in an exported
+  library. Asked for by chris-20 in #34. Tried with File Explorer and
+  programs of Windows 11, on copies that were the same afterwards, and with
+  xrdp.
+- **The same in the app for Linux.** It plays the PC's sound, lends it the
+  microphone once you turn that on, and shares folders with it. Sound goes
+  through PulseAudio or PipeWire. Tried on Ubuntu 24.04 with a sound card
+  and a microphone made of software, against Windows 11.
+  <!-- not on iPhone and iPad -->
+- **An iPad's keyboard sends its shortcuts there.** ⌘F, ⌥⌘F, ⌘G, ⇧⌘G, ⌘E,
+  ⌃⌘S and the ones for spelling went to the menus iPadOS gives every app,
+  and now go to the other computer. iPadOS gives no app ⌘Tab, ⌘Space, ⌘Q,
+  ⌘H, ⌘M, ⌥⌘D and those for screenshots. For them there is Use ⌥ as ⌘ in a
+  computer's settings, which makes the left or the right ⌥ the ⌘ of the
+  other computer: ⌥Tab is its app switcher then, and ⌥Q quits. Reported by
+  neilio in #49. Found and tried in the Simulator with iPadOS 27.2, not with
+  a keyboard on an iPad.
+- **Reconnect** starts a session afresh in the same window. It is in the
+  session's menus, and ⌃⌥⌘R on a Mac. In High Performance a Mac sends a
+  whole picture only as a session begins, so this is what clears a part of
+  the screen that lost packets have left wrong, as GuiNah describes in #37.
+- **A desktop that fits from the start.** The desktop of a Windows PC, or of
+  a VNC server that makes one to fit, had another size than the window until
+  the window changed, when its size was only known while the session was
+  being connected.
+
+## 1.8.0
+
+- **HDR for High Performance sessions with a Mac.** With HDR turned on in a
+  computer's settings, a High Performance session that uses Fit This Display
+  and One Display asks the Mac for a ten-bit HDR picture. What is brighter
+  than white is shown that way where your display can, in the session, on
+  the computer's card and in screenshots. Picture in Picture shows an
+  ordinary picture, and a darker one while you are in another app, which was
+  not tried on a device. HDR is off until you turn it on. Contributed by
+  MohammadAG in #46, who tried it on an iPhone Duo with a Mac. In a window
+  on a Mac its brightness was set right with pictures made for that, 100
+  nits coming out as white; no Mac that sends HDR was at hand here.
+- **High Performance keeps its picture through a bad network.** The picture
+  could stop for good, with the session looking well, after more than about
+  four seconds of lost pictures, after a gap of some four thousand packets,
+  or when the video decoder failed more than once. It is now asked for
+  again, and if that does not help the session reconnects. A picture that
+  came late can no longer take the place of a newer one, and lost pictures
+  are now covered for on Macs whose encoder weighs its predictions, as an M5
+  Max's does. From Kh05ifr4nD: a session that had fallen back to Standard
+  once can do so again after a reconnect (#43), the picture has the right
+  shape when a session goes from Standard to High Performance (#44), packets
+  wait for a missing one without being copied (#45), and a loss is reported
+  for the frame it was in (#48), which GuiNah had worked out in #37. Tried
+  with streams made and recorded for it, not on a network that really fails.
+- **Linux and virtual machines over VNC, faster.** TigerVNC, TurboVNC and
+  wayvnc, which Raspberry Pi OS uses, are now told once to send what changes
+  as it changes, where the app asked for every update and waited for the
+  answer. With a computer a tenth of a second away, text that keeps changing
+  came 9 times a second from TigerVNC and comes 50 times. A 4K screen in
+  full colour is drawn in 3 ms instead of 336, and a busy 4K desktop takes
+  18% of a processor core instead of 46%. A session with an idle TurboVNC
+  desktop kept a core busy and now takes 2% of one. docs/PERFORMANCE.md says
+  how all of this was measured.
+- **More VNC servers shown and signed in to as they should be.** wayvnc
+  started so that it does not change its size, as with a real display, had
+  its picture laid out for a size it had only been asked for. QEMU with
+  `lossy=on` came out in wrong colours. A server that offers plain VNC
+  authentication inside VeNCrypt was turned away. Each was tried with the
+  server itself, except for QEMU's pictures, which were made here.
+- **Remote Desktop for long sessions.** A session kept all it had received
+  in memory: 892 MB after 400 MB of pictures, where it now holds 2. Windows'
+  pictures are decoded in up to 40% less time. A PC that stops answering
+  while you connect is given up on instead of being waited for without end,
+  Cancel no longer sends the password, and when a PC ends a session you are
+  told why. When the window changes size, a text being typed waits and goes
+  on, and Caps Lock and held keys are as you left them. A long text pasted
+  on the PC no longer stops the picture, and of two texts copied quickly on
+  the PC the second arrives. The Linux app, which uses the same client,
+  gives back what a session took once its window is closed: after five short
+  ones it held 630 MB, and now holds 167. Tried with FreeRDP's own server
+  and one made for the tests, not with a real PC.
+- **All of a Mac's displays, and clicks where the pointer is.** All Displays
+  cut the picture off after the second of three displays. In High
+  Performance with Remote Display, a Mac whose main display has another one
+  to its left or above it was clicked beside the pointer. Both were found by
+  the people behind rootshell-vnc, Kit Knox and Luis Fernandes, and taken
+  over from there; Macs arranged like that were not at hand. A button let go
+  of after the desktop has shrunk is now let go of inside it, from
+  Kh05ifr4nD in #47.
+- **Try Again tries again.** After a computer in the library could not be
+  reached, Try Again did nothing, and neither did Wake. Both now connect
+  afresh, with the address, the settings and the password as they are by
+  then, and ask for the password if it has changed.
+- **No more keys that stay down.** What you hold is let go of on the other
+  computer when a session ends, when the connection is lost and when you
+  press Command on top of it. A finger lifted while the session reconnects
+  ends its drag, and Shift let go of then is noticed. The app's own
+  shortcuts with Control, Option and Command work over a remote screen and
+  in full screen again.
+- **The Files window copies again.** Upload and Download asked for files and
+  then did nothing; only dropping files on the window worked. It also
+  connects again after the connection was lost, says which copies failed,
+  and copies eight files of a folder at once where the computer allows it:
+  200 small files took 7 seconds and take less than one. Closing the window
+  or quitting the app in the middle of a copy leaves no partial files
+  behind. A file from a Mac that arrives only in part no longer counts as
+  downloaded.
+- **Your library, safer.** Group tags and Native Touch are no longer lost on
+  all your devices when one that still has an older version is updated.
+  Putting computers in another order no longer undoes what was changed on
+  another device. A setting changed in the library while a session is open
+  stays changed. A library that is damaged or cannot be saved is now spoken
+  of, one that an iPhone cannot open yet after a restart is left as it is,
+  and the daily backup is written every day the app is used. Delete takes
+  only the selected computers you can see. Erase All Content and Settings
+  takes the automatic backups along.
+- **The app's lock covers everything.** With the lock turned on, the app
+  switcher of an iPhone or iPad went on showing your library, with the
+  names, the addresses and the screens of your computers. Coming back to the
+  app with Quick Connect, the settings or a computer's files open showed
+  them in front of the lock, ready to be used. Opening a second window on an
+  iPad no longer locks the app. Quick Connect reads the clipboard only when
+  you press Paste, and the picture of a deleted computer's screen is deleted
+  on all your devices.
+- **On a Mac.** Keep This Device Awake While Connected, which is on unless
+  you turned it off, now keeps a Mac's display awake too, for as long as a
+  remote screen can be seen on it. Quitting locks a Mac that is to be locked
+  on disconnecting. A Mac's curtain is drawn again after a reconnect. What
+  Shortcuts and the MCP server ask for opens with the library's window
+  closed.
+  <!-- not on iPhone and iPad -->
+- **A stricter MCP server.** The address of a computer with a saved password
+  can only be changed in the app, so that no program can have the password
+  sent elsewhere. Arguments that make no sense are refused with a reason,
+  null means the same as leaving a field out, and one request can no longer
+  end the app or be waited for without end.
+  <!-- not on iPhone and iPad -->
+- **Safer with a server that means harm.** Weak numbers in a Mac's key
+  exchange are refused, and so is anything sent ahead of the encryption. A
+  link in a downloaded folder cannot point out of it. A desktop, a picture,
+  a pointer or a clipboard far too large is turned down instead of filling
+  the memory, and several numbers that ended the app no longer do. The
+  checks of the key exchange and of links come from Kit Knox's
+  rootshell-vnc.
+- **Connections that end when they should.** A server that says nothing is
+  given 20 seconds, one that keeps hanging up is not dialled for ever, and a
+  sign-in that failed no longer leaves its connection open. A Mac that ends
+  the session is not connected to again. On iPhone and iPad, a link opened
+  during a session asks in front of it, and no longer leaves that session
+  running out of sight.
+- **Less work for your device.** Large libraries, their tags and their
+  pictures are drawn with far less work, and Tailscale is asked for its
+  devices only while the library can be seen. Cards with tags and cards
+  without stand in line.
+
+## 1.7.1
+
+- **High Performance with Fit This Display connects reliably on Macs again.**
+  In 1.7.0, sending the virtual display configuration command (`0x1d`) ahead of
+  `SetEncodings` caused macOS Screen Sharing (`screensharingd`) to handle the
+  display change synchronously before High Performance media negotiation began,
+  leaving the session on a black screen labeled Standard and blocking follow-up
+  connection attempts while `WindowServer` reconfigured displays. OpenScreens
+  now waits for the initial High Performance media stream before requesting the
+  virtual display resize, pauses its media startup and reconfiguration watchdogs
+  while the remote Mac finishes configuring its replacement audio and video
+  streams between Apple media messages 1 and 2, and keeps the toolbar mode
+  indicator on High Performance while Apple media negotiation is in progress.
+
+## 1.7.0
+
+- **Runs on macOS 15 (Sequoia) as well.** OpenScreens now runs on macOS 15
+  and later while keeping Liquid Glass, toolbar spacers and Observation
+  streams on macOS 26 and newer, with frosted materials and
+  `withObservationTracking` on macOS 15. Contributed by HaiTang-8 in #42,
+  with the remaining macOS 26 glass buttons updated alongside. Built and
+  tested against the macOS 15 deployment target; not yet tried on a Mac
+  running Sequoia itself.
+  <!-- not on iPhone and iPad -->
+- **Native touch on Macs running macOS 27.3 or later.** On iPhone and iPad,
+  Touch mode in a single-display session with a Mac running macOS 27.3 or
+  later now sends finger input directly to the Mac as multitouch reports
+  (`0x26`), so swipes and gestures work natively in Mac apps. The toolbar
+  icon changes to a pinch hand while native touch is active; older Macs and
+  multi-display sessions keep the existing touch controls, and a computer's
+  settings have **Use native touch when available** to turn it off.
+  Contributed by MohammadAG in #41 and tried on a physical iPhone Duo
+  against macOS 27.3.
+- **Fitted Mac desktops open at the right size from the start.** In High
+  Performance with the desktop sized to fit, OpenScreens now waits briefly
+  for the first canvas measurement and sends the virtual display size
+  before streaming begins on Macs that support virtual displays, avoiding
+  the letterboxed frame and resize just after connecting. Contributed by
+  MohammadAG in #39.
+- **Better desktop and toolbar layout on iPhone Duo.** Keeps the inner
+  desktop and controls steady when the Dynamic Island appears, lets the
+  desktop reach the top edge of the upright cover display when the controls
+  sit to the side, and keeps the folded landscape toolbar clear of the
+  camera while clearing the rounded corners at the camera end. Contributed
+  by MohammadAG in #40 and tried on a physical iPhone Duo.
+- **High Performance video packets stay in order across overlapping gaps.**
+  When two RTP gaps overlapped on a stream, the reorder buffer could
+  release a newer pair of packets ahead of an older one even with no packet
+  loss, disrupting HEVC decoding and leaving parts of the screen unreadable.
+  A single video band now drains in sequence as each gap closes, and
+  compound streams keep earlier fragments of a repaired band ahead of its
+  repair. Contributed by GuiNah in #38 for #37.
+- **Session tabs on the Mac.** OpenScreens enables macOS's native window
+  tabs for session windows, so **Window > Merge All Windows**, **Show Tab
+  Bar**, dragging tabs between windows and `⌘⇧[` / `⌘⇧]` all work across
+  open sessions while leaving the library and file windows on their own.
+  Switching tabs keeps every session connected. Turn on **Open New Sessions
+  in Tabs** under **Settings > General** to open each new session as a tab
+  in an existing session window. This follows chris-20's #36.
+  <!-- not on iPhone and iPad -->
+- **Tags per group, card and list tags, and more ways to sort.** Groups can
+  now own tags (**Group Tags…** in a group's menu, or **Only in [Group]**
+  when adding a new tag) that appear only inside that group while global
+  tags stay for what spans groups. Tags now appear on each card in the grid
+  and in the list view, and can be added or removed from a computer's
+  context menu. **View Options** adds sorting by **Address** and
+  **Protocol**, drag-and-drop manual reordering in the grid (synced through
+  iCloud like the rest of the library), **Group by Tag** with collapsible
+  sections, and a **Compact** card size for larger libraries. This follows
+  chris-20's #33.
+- **An optional local MCP server for the library.** Off by default under
+  **Settings > General** on the Mac. Turned on, it listens on `127.0.0.1`
+  only (rejecting non-loopback `Host` and `Origin` headers) so local tools
+  can list and search computers with their groups and tags, list groups,
+  open a session, and add or edit entries. Passwords never leave
+  OpenScreens, and requests are refused while the app is locked. This
+  follows chris-20's #35.
+  <!-- not on iPhone and iPad -->
+
 ## 1.6.6
 
 - **⌘Tab and ⌘Space on the remote computer.** Send System Shortcuts sends
@@ -15,11 +339,13 @@ Notable changes to OpenScreens. Versions follow
   Mac again; if OpenScreens quits, even unexpectedly, your Mac has them
   back. It is off until you turn it on. Tried on macOS 27. An iPad keeps
   these shortcuts for itself. This follows djholt's #27.
+  <!-- not on iPhone and iPad -->
 - **Full screen is all remote screen.** In full screen a session window
   kept its title and toolbar, and the remote screen lost a strip at the top.
   They now go away with the menu bar and come back when you move the pointer
   to the top of the screen. To keep them, choose View > Always Show Toolbar
   in Full Screen. This follows V55555V's #28.
+  <!-- not on iPhone and iPad -->
 - **Choose which of a Mac's displays to show.** In Standard and Full
   Quality, One Display showed a Mac's main display, the one with the menu
   bar, and no other. The Display menu (on a Mac, Remote > Display) now lists
@@ -171,6 +497,7 @@ Notable changes to OpenScreens. Versions follow
   types, as the Mac's menus read them, so ⌘K on Dvorak is not taken for
   ⌘V. A copy made on the remote computer and pasted there is not replaced
   by this Mac's older clipboard on the way.
+  <!-- not on iPhone and iPad -->
 - **A link asks before it connects.** An `openscreens://` link, or any
   other way in from outside the app, names the computer it wants and says
   whether it is in the library, whose saved settings and password are then
@@ -191,6 +518,7 @@ Notable changes to OpenScreens. Versions follow
   twice, only ever in the library, and never in the way of anything. The
   sessions are counted on the device and nothing is sent; whether a star
   was given is not looked up.
+  <!-- not on iPhone and iPad -->
 - **Who makes it.** Settings, and the Help menu on the Mac, say who makes
   OpenScreens and where to follow what comes next: GitHub, X and LinkedIn.
 
@@ -269,6 +597,7 @@ Notable changes to OpenScreens. Versions follow
   of the window, the clipboard both ways and the PC's certificate checked
   as the other apps check it. It is a download beside the Mac app's on the
   project's releases. VNC and Macs are not in it yet.
+  <!-- not on iPhone and iPad -->
 
 ## 1.5.1
 
@@ -407,12 +736,14 @@ repository for anyone to run.
   which is off, and **Check Now**, which the OpenScreens menu has as
   **Check for Updates…**. From 1.2.0 or earlier this one update still has
   to be downloaded by hand.
+  <!-- not on iPhone and iPad -->
 - **What is new, after an update.** On Mac, iPhone and iPad the first
   launch after an update says what changed.
 - **A new icon**, in layers the system lights: light, dark, tinted or clear,
   as the Mac or iPhone is set.
 - The disk image the Mac app comes in is signed and notarised, as the app
   in it has always been.
+  <!-- not on iPhone and iPad -->
 - The About pane shows the app's own icon.
 
 ## 1.2.0

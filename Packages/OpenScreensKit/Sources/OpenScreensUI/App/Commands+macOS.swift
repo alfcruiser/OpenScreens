@@ -35,6 +35,9 @@ struct LibraryCommands: Commands {
         CommandGroup(replacing: .help) {
             Link("OpenScreens Help", destination: AppLinks.documentation)
             Link("Report an Issue", destination: AppLinks.issues)
+            Button("Try the Demo Computer") {
+                openWindow(id: WindowID.session, value: model.sessions.openDemo().id)
+            }
             Divider()
             Link("OpenScreens on GitHub", destination: AppLinks.repository)
             Divider()
@@ -76,7 +79,7 @@ struct SessionCommands: Commands {
                     live?.viewport.reset()
                 }
                 .keyboardShortcut("0", modifiers: Self.local)
-                .disabled(!(live?.viewport.isTransformed ?? false))
+                .disabled(!(live?.isZoomed ?? false))
                 Button("Fit Window to Remote Screen") {
                     if let live {
                         SessionActions.fitWindow(to: live, window: NSApp.keyWindow)
@@ -93,6 +96,22 @@ struct SessionCommands: Commands {
                 Toggle("Always Show Toolbar in Full Screen", isOn: Binding(
                     get: { model.settings.alwaysShowsToolbarInFullScreen },
                     set: { model.settings.alwaysShowsToolbarInFullScreen = $0 }))
+            }
+        }
+
+        CommandGroup(after: .windowArrangement) {
+            Section {
+                Button("Previous Session Tab") {
+                    NSApp.keyWindow?.selectPreviousTab(nil)
+                }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+                .disabled(session == nil)
+
+                Button("Next Session Tab") {
+                    NSApp.keyWindow?.selectNextTab(nil)
+                }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+                .disabled(session == nil)
             }
         }
 
@@ -138,6 +157,13 @@ struct SessionCommands: Commands {
                 }
                 .keyboardShortcut("l", modifiers: Self.local)
                 .disabled(!(live?.supportsCurtain ?? false))
+
+                Button(live?.microphoneUse == .muted ? "Unmute Microphone" : "Mute Microphone") {
+                    guard let live else { return }
+                    live.setMicrophoneMuted(live.microphoneUse != .muted)
+                }
+                .keyboardShortcut("m", modifiers: Self.local)
+                .disabled((live?.microphoneUse ?? .off) == .off)
             }
 
             if let live {
@@ -145,7 +171,7 @@ struct SessionCommands: Commands {
                     ShortcutMenuItems(session: live)
                         .environment(model)
                 }
-                if live.computer.remoteProtocol != .rdp {
+                if live.hasModes {
                     Menu("Mode") {
                         QualityMenuItems(session: live)
                     }
@@ -156,6 +182,12 @@ struct SessionCommands: Commands {
             }
 
             Divider()
+
+            Button("Reconnect") {
+                live?.reconnect()
+            }
+            .keyboardShortcut("r", modifiers: Self.local)
+            .disabled(live == nil)
 
             Button("Disconnect") {
                 NSApp.keyWindow?.performClose(nil)

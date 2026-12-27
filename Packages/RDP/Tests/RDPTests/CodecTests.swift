@@ -52,6 +52,25 @@ struct PlanarTests {
         #expect(Array(decoded[8..<16]) == [9, 5, 1, 0xFF, 10, 6, 2, 0xFF])
     }
 
+    @Test func aPictureWithAlphaKeepsIt() throws {
+        // RLE, with alpha, 40 pixels by 2: the planes of alpha, red, green
+        // and blue. A low half of 1 or 2 is a long run, of 16 or 32 more than
+        // the high half says; it goes on with the last byte before it in the
+        // row, or 0. In the second row the bytes are differences.
+        let data = Data([
+            0x10,
+            0x13, 0x80, 0x42, /**/ 0x13, 3, 0x42,               // 128, then 2 less
+            0x13, 10, 0x42, /**/ 0x82,                          // 10, then the same
+            0x13, 20, 0x42, /**/ 0x10, 2, 0x71, 0x01,           // 20, then 1 more
+            0x82, /**/ 0x13, 1, 0x42,                           // 0, then 1 less
+        ])
+        let rows: [[UInt8]] = [[0, 20, 10, 128], [255, 21, 10, 126]].map { pixel in
+            (0..<40).flatMap { _ in pixel }
+        }
+        #expect(try PlanarCodec.decode(data, width: 40, height: 2, bottomUp: false) == rows[0] + rows[1])
+        #expect(try PlanarCodec.decode(data, width: 40, height: 2, bottomUp: true) == rows[1] + rows[0])
+    }
+
     @Test func colourLossLevelIsYCoCg() throws {
         // CLL 1, raw planes, no alpha, one pixel: Y 100, Co 20, Cg -10.
         let data = Data([0x21, 100, 20, UInt8(bitPattern: -10), 0])
@@ -159,6 +178,15 @@ struct InterleavedTests {
         #expect(Array(decoded[0..<8]) == [7, 8, 9, 0xFF, 10, 11, 12, 0xFF])
     }
 
+    /// With a depth of nothing, no bytes at all made up a whole bitmap.
+    @Test(arguments: [0, 1, 4, 48])
+    func anUncompressedBitmapOfAnotherDepthIsRefused(bitsPerPixel: Int) {
+        #expect(throws: RDPError.unsupported("bitmaps of \(bitsPerPixel) bits per pixel")) {
+            try InterleavedCodec.decodeUncompressed(
+                Data(repeating: 0, count: 64), width: 2, height: 2, bitsPerPixel: bitsPerPixel, palette: nil)
+        }
+    }
+
     @Test func sixteenBitColoursSpreadToTheFullRange() {
         let white16 = InterleavedCodec.rgb(0xFFFF, bitsPerPixel: 16, palette: nil)
         let white15 = InterleavedCodec.rgb(0x7FFF, bitsPerPixel: 15, palette: nil)
@@ -187,6 +215,24 @@ struct PointerTests {
             xor: Data([0, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0]), and: Data([0xC0, 0]))
         #expect(pointer.bgra == [0, 0, 0, 0, 0, 0, 0, 0xFF])
         #expect(pointer.hotspotX == 1)
+    }
+
+    @Test func aPointerPointsFromInsideItsPicture() throws {
+        let pointer = try Update.decodePointer(
+            width: 2, height: 2, hotX: 7, hotY: 2, bitsPerPixel: 32,
+            xor: Data(repeating: 0xFF, count: 16), and: Data(repeating: 0, count: 4))
+        #expect(pointer.hotspotX == 1)
+        #expect(pointer.hotspotY == 1)
+    }
+
+    /// Which colours the sixteen are is not said. The first is black and the
+    /// last white, and the shape is right.
+    @Test func aPointerOfFourBitsHasTwoPixelsToAByte() throws {
+        // 3 by 1: the first, the last and the ninth, and half a byte of nothing.
+        let pointer = try Update.decodePointer(
+            width: 3, height: 1, hotX: 0, hotY: 0, bitsPerPixel: 4,
+            xor: Data([0x0F, 0x80]), and: Data([0x80, 0]))
+        #expect(pointer.bgra == [0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x88, 0x88, 0x88, 0xFF])
     }
 
     @Test func aMonochromePointerIsReadBottomUp() throws {

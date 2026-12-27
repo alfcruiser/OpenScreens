@@ -73,17 +73,6 @@ private struct UpdateNotices: ViewModifier {
 struct WhatsNewSheet: View {
     let entries: [ChangeLog.Entry]
     let onDone: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-
-    /// What an update costs is nothing, and this is where the app says so
-    /// and asks for the one thing it asks for: above the button, where it
-    /// is seen without scrolling, as long as that leaves the notes their
-    /// room. On a phone on its side, or with text set very large, it comes
-    /// after the notes instead.
-    private var pinsSupport: Bool {
-        !dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact
-    }
 
     private var title: String {
         guard let newest = entries.first else { return String(localized: "What's New") }
@@ -114,25 +103,25 @@ struct WhatsNewSheet: View {
                         }
                         ReleaseNotesView(notes: entry.notes)
                     }
-                    if !pinsSupport {
-                        SupportBand()
-                    }
                 }
                 .padding(.horizontal, 28)
                 .padding(.bottom, 20)
             }
 
             Divider()
-            if pinsSupport {
-                SupportBand()
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-            }
+            #if os(macOS)
+            // What an update costs is nothing, and this is where the app
+            // says so and asks for the one thing it asks for: above the
+            // button, where it is seen without scrolling.
+            SupportBand()
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+            #endif
             Button(action: onDone) {
                 Text("Continue")
                     .frame(maxWidth: 240)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .padding(16)
@@ -233,26 +222,26 @@ struct UpdateBannerContent: View {
             Button("What's New") {
                 model.updates.showDetails()
             }
-            .buttonStyle(.glass)
+            .glassButtonStyle()
             Button("Update") {
                 model.updates.install()
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
         case .readyToInstall:
             Button("Install and Relaunch") {
                 model.updates.showDetails()
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
         case .installing where model.updates.isWaitingForQuit:
             Button("Quit OpenScreens") {
                 NSApp.terminate(nil)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
         case .downloading:
             Button("Cancel") {
                 model.updates.cancel()
             }
-            .buttonStyle(.glass)
+            .glassButtonStyle()
         default:
             EmptyView()
         }
@@ -339,17 +328,17 @@ struct UpdateSheet: View {
                 Button("Skip This Version") {
                     model.updates.skip()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 Spacer()
                 Button("Later") {
                     model.updates.later()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .keyboardShortcut(.cancelAction)
                 Button(isDownloaded ? "Install" : "Download and Install") {
                     model.updates.install()
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
             }
         case .downloading(_, let received, let expected):
@@ -360,7 +349,7 @@ struct UpdateSheet: View {
                 Button("Cancel") {
                     model.updates.cancel()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
             }
         case .preparing(_, let amount):
             progress(String(localized: "Checking and unpacking the download…"), value: amount) {
@@ -380,12 +369,12 @@ struct UpdateSheet: View {
                 Button("Later") {
                     model.updates.later()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .keyboardShortcut(.cancelAction)
                 Button("Install and Relaunch") {
                     model.updates.install()
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
             }
         case .installing:
@@ -435,7 +424,7 @@ struct UpdateSheet: View {
                 Button("Cancel") {
                     model.updates.cancel()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .keyboardShortcut(.cancelAction)
             case .failed(let message):
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -451,11 +440,11 @@ struct UpdateSheet: View {
                     .textSelection(.enabled)
                 HStack(spacing: 10) {
                     Link("Download It Yourself", destination: AppLinks.latestRelease)
-                        .buttonStyle(.glass)
+                        .glassButtonStyle()
                     Button("OK") {
                         model.updates.dismiss()
                     }
-                    .buttonStyle(.glassProminent)
+                    .glassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
                 }
             default:
@@ -469,7 +458,7 @@ struct UpdateSheet: View {
                 Button("OK") {
                     model.updates.dismiss()
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -501,7 +490,7 @@ struct UpdatesSettingsPane: View {
                         Button("Show Update…") {
                             updates.showDetails()
                         }
-                        .buttonStyle(.glassProminent)
+                        .glassProminentButtonStyle()
                     } else if updates.phase.release != nil {
                         // Being installed: there is nothing to do but wait.
                         ProgressView()

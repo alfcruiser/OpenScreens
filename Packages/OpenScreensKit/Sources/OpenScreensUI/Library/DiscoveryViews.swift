@@ -8,13 +8,16 @@ struct NearbyContent: View {
 
     var body: some View {
         let computers = model.nearbyComputers.filter { $0.matches(searchText) }
-        if !computers.isEmpty {
-            DiscoveredList(computers: computers)
-        } else if !searchText.isEmpty {
-            ContentUnavailableView.search(text: searchText)
-        } else {
-            emptyState
+        Group {
+            if !computers.isEmpty {
+                DiscoveredList(computers: computers)
+            } else if !searchText.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                emptyState
+            }
         }
+        .onAppear { model.lookNearby() }
     }
 
     @ViewBuilder
@@ -29,7 +32,7 @@ struct NearbyContent: View {
                 Button("Open Settings") {
                     SystemSettings.openLocalNetworkPrivacy()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
             }
         case .failed(let message):
             ContentUnavailableView {
@@ -40,7 +43,7 @@ struct NearbyContent: View {
                 Button("Try Again") {
                     model.nearby.start()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
             }
         case .idle, .searching:
             ContentUnavailableView {
@@ -86,7 +89,7 @@ struct TailscaleContent: View {
                 Button("Try Again") {
                     Task { await model.tailscale.refresh() }
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
             }
         case .loading:
             ContentUnavailableView {
@@ -151,9 +154,7 @@ private struct DiscoveredList: View {
     }
 
     private var columns: [GridItem] {
-        sizeClass == .compact
-            ? [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 10)]
-            : [GridItem(.adaptive(minimum: 210, maximum: 340), spacing: 12)]
+        LibraryGrid.columns(.regular, isNarrow: sizeClass == .compact)
     }
 
     private func connect(_ computer: DiscoveredComputer) {
@@ -213,7 +214,7 @@ private struct DiscoveredCard: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     DiscoveredStatus(computer: computer, saved: saved)
-                        .glassEffect(.regular, in: .capsule)
+                        .glassSurface(in: Capsule())
                         .padding(8)
                 }
                 .saturation(computer.isOnline ? 1 : 0.2)

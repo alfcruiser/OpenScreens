@@ -44,6 +44,20 @@ enum Update {
     /// The updates of one fast-path PDU, reassembling fragments across PDUs.
     struct FastPathReader {
         private var fragments: [UInt8: Data] = [:]
+        /// How many bytes of updates still in parts are kept.
+        private(set) var mostBytes = 1 << 20
+
+        /// Keeps as much as the largest update the server was told it can
+        /// send in parts, and a megabyte for whatever comes between those:
+        /// the largest pointer takes 600 KB.
+        mutating func makeRoom(forUpdatesOf bytes: Int) { mostBytes = bytes + (1 << 20) }
+
+        private mutating func keep(_ part: Data, of code: UInt8) throws {
+            fragments[code, default: Data()].append(part)
+            guard fragments.values.reduce(0, { $0 + $1.count }) <= mostBytes else {
+                throw RDPError.malformed("an update of more than \(mostBytes) bytes")
+            }
+        }
 
         mutating func read(_ body: Data) throws -> [Update] {
             var updates: [Update] = []
@@ -62,40 +76,41 @@ enum Update {
                 let data = try r.bytes(size, "a fast-path update")
                 switch fragmentation {
                 case 0:  // single
-                    updates.append(try Update.parseFastPath(code: code, Data(data)))
+                    updates += try Update.parseFastPath(code: code, Data(data))
                 case 2:  // first
-                    fragments[code] = Data(data)
+                    fragments[code] = nil
+                    try keep(data, of: code)
                 case 3:  // next
                     guard fragments[code] != nil else { throw RDPError.malformed("a fragment with no first one") }
-                    fragments[code]!.append(data)
+                    try keep(data, of: code)
                 default:  // last
                     guard var whole = fragments.removeValue(forKey: code) else {
                         throw RDPError.malformed("a last fragment with no first one")
                     }
                     whole.append(data)
-                    updates.append(try Update.parseFastPath(code: code, whole))
+                    updates += try Update.parseFastPath(code: code, whole)
                 }
             }
             return updates
         }
     }
 
-    static func parseFastPath(code: UInt8, _ data: Data) throws -> Update {
+    static func parseFastPath(code: UInt8, _ data: Data) throws -> [Update] {
         var r = WireReader(data)
         switch code {
-        case 0x1: return try parseBitmapUpdate(&r)
-        case 0x2: return try parsePalette(&r)
+        case 0x1: return [try parseBitmapUpdate(&r)]
+        case 0x2: return [try parsePalette(&r)]
         case 0x4: return try parseSurfaceCommands(&r)
-        case 0x5: return .pointerHidden
-        case 0x6: return .pointerDefault
-        case 0x8: return .pointerPosition(x: Int(try r.u16le()), y: Int(try r.u16le()))
-        case 0x9: return try parseColorPointer(&r, bitsPerPixel: 24)
-        case 0xA: return .cachedPointer(index: Int(try r.u16le()))
+        case 0x5: return [.pointerHidden]
+        case 0x6: return [.pointerDefault]
+        case 0x8: return [.pointerPosition(x: Int(try r.u16le()), y: Int(try r.u16le()))]
+        case 0x9: return [try parseColorPointer(&r, bitsPerPixel: 24)]
+        case 0xA: return [.cachedPointer(index: Int(try r.u16le()))]
         case 0xB:
             let bitsPerPixel = Int(try r.u16le("the pointer depth"))
-            return try parseColorPointer(&r, bitsPerPixel: bitsPerPixel)
-        case 0xC: return try parseLargePointer(&r)
-        default: return .ignored   // orders, synchronize
+            return [try parseColorPointer(&r, bitsPerPixel: bitsPerPixel)]
+        case 0xC: return [try parseLargePointer(&r)]
+        default: return []   // orders, synchronize
         }
     }
 
@@ -189,10 +204,10 @@ enum Update {
 
     // MARK: Surface commands
 
-    static func parseSurfaceCommands(_ r: inout WireReader) throws -> Update {
-        // A fast-path update carries one or more; the first that draws wins
-        // the return, and frame markers matter most.
-        var result: Update = .ignored
+    /// One update carries one or more of these: a whole frame, say, from the
+    /// marker it starts with to the one it ends with.
+    static func parseSurfaceCommands(_ r: inout WireReader) throws -> [Update] {
+        var updates: [Update] = []
         while r.remaining >= 2 {
             let type = try r.u16le("a surface command")
             switch type {
@@ -207,18 +222,18 @@ enum Update {
                 let length = Int(try r.u32le())
                 if flags & 0x01 != 0 { try r.skip(24) }
                 let data = try r.bytes(length, "surface bits")
-                result = .surfaceBits(
+                updates.append(.surfaceBits(
                     destination: RDPRect(x: left, y: top, width: right - left, height: bottom - top),
-                    codec: codec, bitsPerPixel: bitsPerPixel, width: width, height: height, data: data)
+                    codec: codec, bitsPerPixel: bitsPerPixel, width: width, height: height, data: data))
             case 0x0004:
                 let action = try r.u16le()
                 let frame = try r.u32le()
-                result = .frameMarker(begins: action == 0, frame: frame)
+                updates.append(.frameMarker(begins: action == 0, frame: frame))
             default:
                 throw RDPError.unsupported("surface command \(type)")
             }
         }
-        return result
+        return updates
     }
 
     // MARK: Pointers
@@ -231,10 +246,9 @@ enum Update {
         let xorLength = Int(try r.u16le())
         let xor = try r.bytes(xorLength, "the pointer's colour mask")
         let and = try r.bytes(andLength, "the pointer's transparency mask")
-        let pointer = try decodePointer(
+        return try pointer(
             width: width, height: height, hotX: hotX, hotY: hotY,
-            bitsPerPixel: bitsPerPixel, xor: xor, and: and)
-        return .pointer(pointer, cacheIndex: cacheIndex)
+            bitsPerPixel: bitsPerPixel, xor: xor, and: and, cacheIndex: cacheIndex)
     }
 
     static func parseLargePointer(_ r: inout WireReader) throws -> Update {
@@ -246,10 +260,21 @@ enum Update {
         let xorLength = Int(try r.u32le())
         let xor = try r.bytes(xorLength, "the pointer's colour mask")
         let and = try r.bytes(andLength, "the pointer's transparency mask")
-        let pointer = try decodePointer(
+        return try pointer(
             width: width, height: height, hotX: hotX, hotY: hotY,
-            bitsPerPixel: bitsPerPixel, xor: xor, and: and)
-        return .pointer(pointer, cacheIndex: cacheIndex)
+            bitsPerPixel: bitsPerPixel, xor: xor, and: and, cacheIndex: cacheIndex)
+    }
+
+    /// A pointer in a form that is not known is left out, and the one before
+    /// it stays. It is no reason to end a session.
+    private static func pointer(
+        width: Int, height: Int, hotX: Int, hotY: Int,
+        bitsPerPixel: Int, xor: Data, and: Data, cacheIndex: Int
+    ) throws -> Update {
+        guard [1, 4, 8, 16, 24, 32].contains(bitsPerPixel) else { return .ignored }
+        return .pointer(try decodePointer(
+            width: width, height: height, hotX: hotX, hotY: hotY,
+            bitsPerPixel: bitsPerPixel, xor: xor, and: and), cacheIndex: cacheIndex)
     }
 
     /// A Windows pointer is a colour mask and a transparency mask, both
@@ -300,11 +325,13 @@ enum Update {
                 case 8:
                     let value = xorBytes[o + x]
                     (r, g, b) = (value, value, value)
-                case 1:
+                case 4:
+                    let pair = xorBytes[o + x / 2]
+                    let value = (x % 2 == 0 ? pair >> 4 : pair & 0x0F) * 17
+                    (r, g, b) = (value, value, value)
+                default:  // 1
                     let set = xorBytes[o + x / 8] & (0x80 >> UInt8(x % 8)) != 0
                     (r, g, b) = set ? (255, 255, 255) : (0, 0, 0)
-                default:
-                    throw RDPError.unsupported("pointers of \(bitsPerPixel) bits per pixel")
                 }
                 if andBit, !(usesAlpha && a != 0) {
                     let isBlack = r == 0 && g == 0 && b == 0
@@ -319,6 +346,10 @@ enum Update {
                 bgra[out] = b; bgra[out + 1] = g; bgra[out + 2] = r; bgra[out + 3] = a
             }
         }
-        return RDPPointer(width: width, height: height, hotspotX: hotX, hotspotY: hotY, bgra: bgra)
+        // A point outside the picture is moved to its edge. GTK takes no
+        // such pointer, and the one before would stay up.
+        return RDPPointer(
+            width: width, height: height,
+            hotspotX: min(hotX, width - 1), hotspotY: min(hotY, height - 1), bgra: bgra)
     }
 }

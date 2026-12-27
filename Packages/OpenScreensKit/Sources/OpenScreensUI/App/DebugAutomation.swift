@@ -9,7 +9,9 @@ import SwiftUI
 /// Debug builds read a few environment variables at launch so a connection
 /// can be opened, exercised and reported on without touching the interface:
 ///
-///     OPENSCREENS_CONNECT=vnc://user:password@host   open this address
+///     OPENSCREENS_CONNECT=vnc://user:password@host   open this address, or "demo" for the
+///                                                     computer that is in the app
+///     OPENSCREENS_SAVE=1                              keep the computer in the library
 ///     OPENSCREENS_QUALITY=highPerformance|standard|fullQuality
 ///     OPENSCREENS_RESOLUTION=matchWindow|remote
 ///     OPENSCREENS_MORE_SPACE=1                        a desktop at least 1024 points wide
@@ -19,12 +21,17 @@ import SwiftUI
 ///     OPENSCREENS_LOG_KEYS=1                          print the keys the canvas sends (macOS)
 ///     OPENSCREENS_ALWAYS_TOOLBAR=1                    keep the toolbar in full screen (macOS)
 ///     OPENSCREENS_KEYBOARD=automatic|keystrokes|unicode
+///     OPENSCREENS_COMMAND_STAND_IN=leftOption|rightOption   the key that is ⌘ there (iOS)
 ///     OPENSCREENS_OBSERVE=1                           watch without sending input
 ///     OPENSCREENS_REMOTE_AUDIO=0|1                    play the Mac's sound here
 ///     OPENSCREENS_WINDOWS_SCALE=150                   the scale Windows draws at, in percent
 ///     OPENSCREENS_WINDOWS_FULL_RESOLUTION=1           every pixel of the screen for Windows
 ///     OPENSCREENS_WINDOWS_LOOK="wallpaper=0,…"        Windows' look: wallpaper, dragging,
 ///                                                     animations, styles, smoothing (1 or 0)
+///     OPENSCREENS_WINDOWS_SOUND=thisDevice|remoteComputer|off   where its sound is played
+///     OPENSCREENS_WINDOWS_MICROPHONE=1                let its programs record this microphone
+///     OPENSCREENS_FOLDERS=/some/folder,/another:ro    folders it may use, the second only to read
+///     OPENSCREENS_SILENT=1                            play its sound without a sound
 ///     OPENSCREENS_SHARED_CLIPBOARD=1                  share the clipboard (off unless asked for)
 ///     OPENSCREENS_LOCK_ON_DISCONNECT=1                lock the remote Mac on leaving
 ///     OPENSCREENS_TOUCH=trackpad|touch                how touches drive the pointer
@@ -50,10 +57,17 @@ import SwiftUI
 ///     OPENSCREENS_MENUS=/path/file                    write the Mac's menus there, a level to a tab
 ///
 /// A few more are read where they are used: `OPENSCREENS_SAMPLE_DATA`,
-/// `OPENSCREENS_SETTINGS`, `OPENSCREENS_EDIT`, `OPENSCREENS_WHATS_NEW` and
+/// `OPENSCREENS_SETTINGS`, `OPENSCREENS_EDIT`, `OPENSCREENS_WHATS_NEW`,
 /// `OPENSCREENS_SUPPORT=ask|thanks|count`, which makes the question about a
 /// star due, shows its thanks, or counts the launch's sessions towards it
-/// as it would anyone's.
+/// as it would anyone's, and
+/// `OPENSCREENS_PRO=free|pro|declining|waiting|failing|offline|lost`, which
+/// puts a stand-in store for OpenScreens Pro in the app, with
+/// `OPENSCREENS_PRO_LEFT=240` the seconds of High Performance it leaves
+/// today to somebody who has not seen what Pro is,
+/// `OPENSCREENS_PRO_PRETENDS=1` for a session that counts as High
+/// Performance on any computer, and `OPENSCREENS_PRO=appstore` StoreKit's
+/// own, for a test that gives it its prices.
 ///
 /// None of this exists in release builds.
 enum DebugAutomation {
@@ -139,7 +153,10 @@ enum DebugAutomation {
             target.kind = kind
         }
 
-        let session = model.sessions.open(target)
+        let session = address == "demo" ? model.sessions.openDemo() : model.sessions.open(target)
+        if environment["OPENSCREENS_SAVE"] == "1" {
+            session.saveToLibrary()
+        }
         session.update { settings in
             if let quality = environment["OPENSCREENS_QUALITY"].flatMap(QualityMode.init(rawValue:)) {
                 settings.quality = quality
@@ -173,6 +190,13 @@ enum DebugAutomation {
             if let audio = environment["OPENSCREENS_REMOTE_AUDIO"] {
                 settings.remoteAudio = audio == "1"
             }
+            if let sound = environment["OPENSCREENS_WINDOWS_SOUND"].flatMap(WindowsSound.init(rawValue:)) {
+                settings.windowsSound = sound
+            }
+            settings.windowsMicrophone = environment["OPENSCREENS_WINDOWS_MICROPHONE"] == "1"
+            if let key = environment["OPENSCREENS_COMMAND_STAND_IN"].flatMap(CommandStandIn.init(rawValue:)) {
+                settings.commandStandIn = key
+            }
             if let scale = environment["OPENSCREENS_WINDOWS_SCALE"].flatMap(Int.init) {
                 settings.windowsScale = scale
             }
@@ -202,6 +226,10 @@ enum DebugAutomation {
                 settings.pictureInPicture = mode
             }
         }
+        session.share((environment["OPENSCREENS_FOLDERS"] ?? "").split(separator: ",").compactMap { entry in
+            let path = entry.hasSuffix(":ro") ? String(entry.dropLast(3)) : String(entry)
+            return try? SharedFolder(URL(filePath: path, directoryHint: .isDirectory), isReadOnly: entry.hasSuffix(":ro"))
+        })
         present(session)
 
         guard let reportPrefix = environment["OPENSCREENS_REPORT"] else { return }

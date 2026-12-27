@@ -97,6 +97,13 @@ struct ConnectionPDUTests {
         #expect(MCS.sendDataRequest(user: 1007, channel: 1003, [9]) == [0x64, 0x00, 0x06, 0x03, 0xEB, 0x70, 0x01, 9])
     }
 
+    /// Users count from 1001, which this one goes past the end of.
+    @Test func aUserWithTooHighANumberIsRefused() {
+        #expect(throws: RDPError.malformed("the user id 66536")) {
+            try MCS.parseDomainPDU(Data([0x2E, 0x00, 0xFF, 0xFF]))
+        }
+    }
+
     @Test func framesAreCutFromWhatHasArrived() throws {
         var buffer = Data([0x03, 0x00, 0x00, 0x07, 0x02, 0xF0, 0x80, 0x00, 0x05])
         #expect(try PDUFramer.nextFrame(in: &buffer) == .tpkt(Data([0x02, 0xF0, 0x80])))
@@ -108,6 +115,19 @@ struct ConnectionPDUTests {
         // A two-byte length.
         buffer = Data([0x00, 0x80, 0x05, 1, 2])
         #expect(try PDUFramer.nextFrame(in: &buffer) == .fastPath(header: 0x00, body: Data([1, 2])))
+    }
+
+    @Test func whatHasBeenTakenIsDroppedThoughSomethingIsAlwaysLeft() {
+        let sent = (0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }
+        var waiting = Data(), taken: [UInt8] = []
+        for start in stride(from: 0, to: sent.count, by: 1000) {
+            waiting.append(arrived: sent[start..<(start + 1000)])
+            let count = waiting.count - 300
+            taken += waiting.prefix(count)
+            waiting.removeFirst(count)
+        }
+        #expect(waiting.startIndex < 3000)
+        #expect(taken + waiting == sent)
     }
 
     @Test func licensingIsToldFromADemandActive() throws {
@@ -212,13 +232,30 @@ struct UpdateTests {
         #expect((x, y) == (16, 32))
     }
 
+    /// All the parts there are count, whatever they are parts of.
+    @Test func partsAreKeptUpToWhatTheServerWasTold() throws {
+        var reader = Update.FastPathReader()
+        reader.makeRoom(forUpdatesOf: 100_000)
+        let part = Data(count: 60_000)
+        func send(_ kind: UInt8, code: UInt8) throws {
+            var w = WireWriter()
+            w.u8(kind << 4 | code); w.u16le(UInt16(part.count)); w.bytes(part)
+            _ = try reader.read(w.data)
+        }
+        try send(2, code: 0x4)
+        try send(2, code: 0x9)
+        // With these two, 19 fit in 100,000 bytes and a megabyte.
+        for _ in 0..<17 { try send(3, code: 0x4) }
+        #expect(throws: RDPError.malformed("an update of more than 1148576 bytes")) { try send(3, code: 0x4) }
+    }
+
     @Test func aBitmapUpdateCarriesItsRectangles() throws {
         var w = WireWriter()
         w.u16le(1); w.u16le(1)                                  // bitmap, one rectangle
         w.u16le(10); w.u16le(20); w.u16le(13); w.u16le(21)      // 4 by 2 at 10, 20
         w.u16le(4); w.u16le(2); w.u16le(32); w.u16le(0x0401); w.u16le(3)
         w.bytes([0x20, 0, 0])
-        guard case .bitmaps(let bitmaps) = try Update.parseFastPath(code: 0x1, w.data) else {
+        guard case .bitmaps(let bitmaps)? = try Update.parseFastPath(code: 0x1, w.data).first else {
             Issue.record("not a bitmap update")
             return
         }
@@ -231,7 +268,7 @@ struct UpdateTests {
     @Test func framesAreMarked() throws {
         var w = WireWriter()
         w.u16le(0x0004); w.u16le(1); w.u32le(7)
-        guard case .frameMarker(let begins, let frame) = try Update.parseFastPath(code: 0x4, w.data) else {
+        guard case .frameMarker(let begins, let frame)? = try Update.parseFastPath(code: 0x4, w.data).first else {
             Issue.record("not a frame marker")
             return
         }
@@ -270,6 +307,34 @@ struct FramebufferTests {
         framebuffer.copy(from: RDPRect(x: 0, y: 0, width: 3, height: 4), toX: 1, toY: 0)
         #expect(framebuffer.pixels[(0 * 4 + 1) * 4] == 7)
         #expect(framebuffer.pixels[(0 * 4 + 2) * 4] == 0)
+    }
+}
+
+@Suite("Static channels")
+struct ChannelMessageTests {
+
+    @Test func aMessageIsPutTogetherFromItsChunks() {
+        var messages = ChannelMessages()
+        #expect(messages.add(Data([1, 2]), total: 5, flags: 0x01, on: 1004) == nil)
+        #expect(messages.add(Data([9]), total: 1, flags: 0x03, on: 1005)?.data == Data([9]))
+        #expect(messages.add(Data([3, 4]), total: 5, flags: 0, on: 1004) == nil)
+        let whole = messages.add(Data([5]), total: 5, flags: 0x02, on: 1004)
+        #expect(whole?.data == Data([1, 2, 3, 4, 5]))
+        #expect(whole?.isCutShort == false)
+        #expect(messages.unfinished.isEmpty)
+    }
+
+    /// Whether the server says beforehand how long it will be, or not.
+    @Test(arguments: [1000, 1])
+    func ofAMessageTooLongOnlyTheBeginningIsKept(total: Int) {
+        var messages = ChannelMessages()
+        messages.longest = 100
+        #expect(messages.add(Data(count: 60), total: total, flags: 0x01, on: 1004) == nil)
+        for _ in 0..<20 { #expect(messages.add(Data(count: 60), total: total, flags: 0, on: 1004) == nil) }
+        #expect(messages.unfinished[1004]!.data.count <= 120)
+        #expect(messages.add(Data(count: 60), total: total, flags: 0x02, on: 1004)?.isCutShort == true)
+        // The next one is whole again.
+        #expect(messages.add(Data(count: 60), total: 60, flags: 0x03, on: 1004)?.isCutShort == false)
     }
 }
 
@@ -312,6 +377,39 @@ struct ClipboardChannelTests {
         let (_, text) = try clipboard.receive(Self.pdu(0x0005, flags: 1, "ş\r\nğ".utf16LEBytesWithNull))
         #expect(text == "ş\nğ")
     }
+
+    @Test func aTextThatCameCutShortIsNotTaken() throws {
+        var clipboard = ClipboardChannel(channel: 1004)
+        let list = Self.pdu(0x0002, [13, 0, 0, 0] + [UInt8](repeating: 0, count: 32))
+        _ = try clipboard.receive(list)
+        let beginning = Self.pdu(0x0005, flags: 1, "The first half".utf16LEBytesWithNull)
+        #expect(try clipboard.receive(beginning, isCutShort: true).text == nil)
+        // The one copied after it is.
+        _ = try clipboard.receive(list)
+        #expect(try clipboard.receive(Self.pdu(0x0005, flags: 1, "whole".utf16LEBytesWithNull)).text == "whole")
+    }
+
+    /// Someone copies again on the PC before the first text is here.
+    @Test func bothOfTwoQuickCopiesArrive() throws {
+        var clipboard = ClipboardChannel(channel: 1004)
+        let list = Self.pdu(0x0002, [13, 0, 0, 0] + [UInt8](repeating: 0, count: 32))
+        #expect(try clipboard.receive(list).replies.count == 2)
+        #expect(try clipboard.receive(list).replies.count == 2)
+        #expect(try clipboard.receive(Self.pdu(0x0005, flags: 1, "first".utf16LEBytesWithNull)).text == "first")
+        #expect(try clipboard.receive(Self.pdu(0x0005, flags: 1, "second".utf16LEBytesWithNull)).text == "second")
+        // Nobody asked for this one.
+        #expect(try clipboard.receive(Self.pdu(0x0005, flags: 1, "third".utf16LEBytesWithNull)).text == nil)
+    }
+
+    /// The first text was gone by the time it was asked for.
+    @Test func aCopyThatFailsDoesNotTakeTheNextOneWithIt() throws {
+        var clipboard = ClipboardChannel(channel: 1004)
+        func list(_ format: UInt8) -> Data { Self.pdu(0x0002, [format, 0, 0, 0] + [UInt8](repeating: 0, count: 32)) }
+        _ = try clipboard.receive(list(13))
+        _ = try clipboard.receive(list(1))
+        #expect(try clipboard.receive(Self.pdu(0x0005, flags: 2)).text == nil)
+        #expect(try clipboard.receive(Self.pdu(0x0005, flags: 1, Array("plain".utf8) + [0])).text == "plain")
+    }
 }
 
 @Suite("Dynamic channels")
@@ -320,13 +418,17 @@ struct DynamicChannelTests {
     @Test func displayControlOpensAndTakesALayout() throws {
         var channels = DynamicChannels(channel: 1005)
         // Capabilities: version 3; the answer stays at 2, without compression.
-        #expect(try channels.receive(Data([0x50, 0x00, 0x03, 0x00, 0, 0, 0, 0, 0, 0, 0, 0])) == [[0x50, 0x00, 0x02, 0x00]])
+        #expect(try channels.receive(Data([0x50, 0x00, 0x03, 0x00, 0, 0, 0, 0, 0, 0, 0, 0])) == [.reply([0x50, 0x00, 0x02, 0x00])])
         // The server creates display control on channel 3.
         let create = Data([0x10, 0x03] + Array(DynamicChannels.displayControlName.utf8) + [0])
-        #expect(try channels.receive(create) == [[0x10, 0x03, 0, 0, 0, 0]])
+        #expect(try channels.receive(create) == [
+            .reply([0x10, 0x03, 0, 0, 0, 0]), .opened(DynamicChannels.displayControlName),
+        ])
         // Another channel is turned down.
         let other = Data([0x10, 0x04] + Array("AUDIO_INPUT".utf8) + [0])
-        #expect(try channels.receive(other) == [[0x10, 0x04, 0x01, 0x00, 0x00, 0xC0]])
+        #expect(try channels.receive(other) == [
+            .reply([0x10, 0x04, 0x01, 0x00, 0x00, 0xC0]), .refused("AUDIO_INPUT"),
+        ])
 
         channels.wantLayout(width: 1441, height: 900, scalePercent: 200, deviceScale: 180)
         #expect(channels.takeLayoutMessages().isEmpty, "not until the server says what it takes")
@@ -348,5 +450,73 @@ struct DynamicChannelTests {
         #expect(try r.u32le() == 200)
         #expect(try r.u32le() == 180)
         #expect(channels.takeLayoutMessages().isEmpty, "the same layout is not sent twice")
+    }
+
+    @Test func aDisplayControlMessageMayComeInParts() throws {
+        var channels = DynamicChannels(channel: 1005)
+        _ = try channels.receive(Data([0x10, 0x03] + Array(DynamicChannels.displayControlName.utf8) + [0]))
+        var caps = WireWriter()
+        caps.u32le(5); caps.u32le(20); caps.u32le(16); caps.u32le(8192); caps.u32le(8192)
+        _ = try channels.receive(Data([0x20, 0x03, 20]) + caps.data.prefix(9))
+        #expect(!channels.displayControlIsOpen)
+        _ = try channels.receive(Data([0x30, 0x03]) + caps.data.dropFirst(9))
+        #expect(channels.displayControlIsOpen)
+
+        // One of 4 GB is not waited for, and on a channel that is not open
+        // nothing is.
+        let endless: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 3]
+        #expect(throws: RDPError.malformed("a dynamic channel message of 4294967295 bytes")) {
+            try channels.receive(Data([0x28, 0x03] + endless))
+        }
+        #expect(try channels.receive(Data([0x28, 0x09] + endless)).isEmpty)
+    }
+
+    @Test func aServerMaySayItTakesAnySize() throws {
+        var channels = DynamicChannels(channel: 1005)
+        _ = try channels.receive(Data([0x10, 0x03] + Array(DynamicChannels.displayControlName.utf8) + [0]))
+        var caps = WireWriter()
+        caps.u32le(5); caps.u32le(20); caps.u32le(.max); caps.u32le(.max); caps.u32le(.max)
+        _ = try channels.receive(Data([0x30, 0x03]) + caps.data)
+        channels.wantLayout(width: 8192, height: 8192, scalePercent: 100, deviceScale: 100)
+        var r = WireReader(Data(try #require(channels.takeLayoutMessages().first).dropFirst(2)))
+        try r.skip(28)
+        #expect(try r.u32le() == 8192)
+        #expect(try r.u32le() == 8192)
+    }
+    /// With another channel there is one to tell them apart by.
+    @Test func aChannelThatIsListenedToHandsItsMessagesOver() throws {
+        var channels = DynamicChannels(channel: 1005, listeners: ["AUDIO_INPUT"])
+        #expect(try channels.receive(Data([0x11, 0x01, 0x02] + Array("AUDIO_INPUT".utf8) + [0])) == [
+            .reply([0x11, 0x01, 0x02, 0, 0, 0, 0]), .opened("AUDIO_INPUT"),
+        ])
+        #expect(try channels.receive(Data([0x31, 0x01, 0x02, 7, 8])) == [.message("AUDIO_INPUT", Data([7, 8]))])
+        // In parts, and more in the last one than was said.
+        #expect(try channels.receive(Data([0x25, 0x01, 0x02, 4, 0, 1, 2])).isEmpty)
+        #expect(try channels.receive(Data([0x31, 0x01, 0x02, 3, 4, 5])) == [.message("AUDIO_INPUT", Data([1, 2, 3, 4]))])
+        #expect(!channels.displayControlIsOpen)
+
+        #expect(try channels.receive(Data([0x41, 0x01, 0x02])) == [.reply([0x41, 0x01, 0x02]), .closed("AUDIO_INPUT")])
+        #expect(try channels.receive(Data([0x31, 0x01, 0x02, 7, 8])).isEmpty)
+        #expect(channels.message([1, 2, 3], on: "AUDIO_INPUT").isEmpty)
+    }
+
+    /// One part takes 1,600 bytes with its header.
+    @Test(arguments: [1, 1595, 1596, 1597, 3190, 10_000])
+    func aLongMessageIsSentInParts(count: Int) throws {
+        var channels = DynamicChannels(channel: 1005, listeners: ["AUDIO_INPUT"])
+        _ = try channels.receive(Data([0x10, 0x07] + Array("AUDIO_INPUT".utf8) + [0]))
+        let message = (0..<count).map { UInt8(truncatingIfNeeded: $0) }
+        let parts = channels.message(message, on: "AUDIO_INPUT")
+        #expect(parts.allSatisfy { $0.count <= 1600 && $0[1] == 7 })
+        if parts.count == 1 {
+            #expect(parts[0].first == 0x30)
+            #expect(Array(parts[0].dropFirst(2)) == message)
+        } else {
+            #expect(count > 1590)
+            #expect(parts[0].first == 0x28)
+            #expect(Array(parts[0][2..<6]) == [UInt8(count & 0xFF), UInt8(count >> 8), 0, 0])
+            #expect(parts.dropFirst().allSatisfy { $0.first == 0x30 })
+            #expect(parts[0].dropFirst(6) + parts.dropFirst().flatMap { $0.dropFirst(2) } == message[...])
+        }
     }
 }

@@ -7,7 +7,7 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [
         .iOS(.v26),
-        .macOS(.v26),
+        .macOS(.v15),
     ],
     products: [
         .library(name: "OpenScreensCore", targets: ["OpenScreensCore"]),
@@ -84,7 +84,10 @@ let package = Package(
 
         .testTarget(
             name: "OpenScreensCoreTests",
-            dependencies: ["OpenScreensCore"],
+            // The interface is here for the Files window's model and for
+            // sessions through SSH, which are tested against the servers
+            // these tests have.
+            dependencies: ["OpenScreensCore", "OpenScreensUI", "RFBTestServer"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

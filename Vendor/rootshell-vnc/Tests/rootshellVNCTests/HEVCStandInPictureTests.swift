@@ -3,6 +3,7 @@ import CoreVideo
 import VideoToolbox
 import XCTest
 @testable import RFBRendering
+@testable import rootshellVNC
 
 /// A Mac never sends a lost packet again and never answers a request for a
 /// key frame, so a picture lost on Wi-Fi is gone, and so is every picture
@@ -161,6 +162,58 @@ final class HEVCStandInPictureTests: XCTestCase {
         XCTAssertNil(HEVCStandInPictureWriter(sequence: sequence, picture: picture))
     }
 
+    /// The hardware encoder of a Mac can weigh its predictions, and the one of
+    /// an M5 Max with macOS 27.3 says that it does in every stream. A stand-in
+    /// for such a stream has to say that it does not itself. There was none,
+    /// so the first picture lost was the last one shown.
+    func testAStreamThatWeighsItsPredictionsGetsAStandInThatDoesNot() throws {
+        var parameters = HEVCBitWriter()
+        parameters.ue(0)              // pps_pic_parameter_set_id
+        parameters.ue(0)              // pps_seq_parameter_set_id
+        parameters.bits(0, count: 7)  // dependent slices to cabac_init
+        parameters.ue(0); parameters.ue(0)  // default active references
+        parameters.se(0)              // init_qp_minus26
+        parameters.bits(0, count: 3)  // intra prediction, transform skip, QP delta
+        parameters.se(0); parameters.se(0)
+        parameters.flag(false)        // slice chroma QP offsets
+        parameters.flag(true)         // weighted_pred_flag
+        parameters.flag(false)        // weighted_bipred_flag
+        parameters.bits(0, count: 3)  // transquant bypass, tiles, entropy coding sync
+        parameters.bits(0, count: 2)  // across slices, deblocking control
+        parameters.bits(0, count: 2)  // scaling lists, lists modification
+        parameters.ue(0)              // log2_parallel_merge_level_minus2
+        parameters.bits(0, count: 2)  // slice header extension, extensions
+        parameters.alignWithOne()
+        let picture = try HEVCPictureParameters(nalUnit: Data([0x44, 0x01] + parameters.bytes))
+        XCTAssertTrue(picture.weightedPrediction)
+        let sequence = try HEVCSequenceParameters(nalUnit: Self.macSequenceParameters)
+        let writer = try XCTUnwrap(HEVCStandInPictureWriter(sequence: sequence, picture: picture))
+
+        let standIn = try XCTUnwrap(writer.makePicture(order: 3, keeping: [2]))
+
+        // The slice header (7.3.6.1), field by field.
+        var header = HEVCBitReader(nalUnit: standIn)
+        XCTAssertTrue(try header.flag(), "first_slice_segment_in_pic_flag")
+        XCTAssertEqual(try header.ue(), 0, "slice_pic_parameter_set_id")
+        XCTAssertEqual(try header.ue(), 1, "slice_type: P")
+        XCTAssertEqual(try header.bits(sequence.log2MaximumOrderLSB), 3, "slice_pic_order_cnt_lsb")
+        XCTAssertEqual(try header.bits(2), 0, "a reference picture set written out")
+        XCTAssertEqual(try header.ue(), 1, "num_negative_pics")
+        XCTAssertEqual(try header.ue(), 0, "num_positive_pics")
+        XCTAssertEqual(try header.ue(), 0, "delta_poc_s0_minus1")
+        XCTAssertTrue(try header.flag(), "used_by_curr_pic_s0_flag")
+        XCTAssertFalse(try header.flag(), "slice_temporal_mvp_enabled_flag")
+        XCTAssertEqual(try header.bits(2), 0, "no sample adaptive offset")
+        XCTAssertFalse(try header.flag(), "num_ref_idx_active_override_flag")
+        XCTAssertEqual(try header.ue(), 0, "luma_log2_weight_denom")
+        XCTAssertEqual(try header.se(), 0, "delta_chroma_log2_weight_denom")
+        XCTAssertFalse(try header.flag(), "luma_weight_l0_flag")
+        XCTAssertFalse(try header.flag(), "chroma_weight_l0_flag")
+        XCTAssertEqual(try header.ue(), 4, "five_minus_max_num_merge_cand")
+        XCTAssertEqual(try header.se(), 0, "slice_qp_delta")
+        XCTAssertTrue(try header.flag(), "alignment_bit_equal_to_one")
+    }
+
     // MARK: - A stand-in, decoded
 
     /// The whole of it, through VideoToolbox: a stream of five pictures with
@@ -207,11 +260,144 @@ final class HEVCStandInPictureTests: XCTestCase {
         let before = try XCTUnwrap(decoded[standIn - 1].picture)
         XCTAssertTrue(samePixels(copy, before), "the stand-in is the picture before it again")
 
-        // Without it, the decoder has nothing to make the fifth from.
+        #if !targetEnvironment(simulator)
+        // Without it, the decoder has nothing to make the fifth from. The
+        // simulator's, which is a program, makes something up.
         var withoutStandIn = given
         withoutStandIn.remove(at: standIn)
         let broken = try decode(withoutStandIn, parameterSets: stream.parameterSets)
         XCTAssertFalse(broken.allSatisfy { $0.status == noErr && $0.picture != nil })
+        #endif
+    }
+
+    /// A stream negotiated again comes with a new decoder, and a new decoder
+    /// has no pictures. When the key frame of the new stream was lost, the
+    /// pictures after it were taken to follow the last of the old one, and
+    /// stand-ins for those in between were given to a decoder that had
+    /// nothing to make them from.
+    func testAStreamNegotiatedAgainIsNotJudgedByThePicturesBefore() throws {
+        let stream = try encodedStream(pictures: 6, width: 320, height: 192)
+        let manager = VideoStreamManager()
+        manager.startStream(
+            streamID: 1, width: 320, height: 192,
+            usesDecodingOrderNumbers: false, numberOfTiles: 1) { _, _ in }
+        defer { manager.stopStream() }
+        var sequence: UInt16 = 0
+        func send(_ units: [Data], endsThePicture: Bool) {
+            for (index, unit) in units.enumerated() {
+                let isLast = endsThePicture && index == units.count - 1
+                var packet = Data([
+                    0x80, (isLast ? 0x80 : 0) | 100,
+                    UInt8(sequence >> 8), UInt8(sequence & 0xff),
+                    0, 0, 0, 1,
+                    0, 0, 0, 7,
+                ])
+                packet.append(unit)
+                sequence += 1
+                manager.feedRTPData(packet)
+            }
+        }
+
+        send(stream.parameterSets, endsThePicture: false)
+        send(stream.pictures[0], endsThePicture: true)
+        send(stream.pictures[1], endsThePicture: true)
+        manager.prepareForStreamReconfiguration(mediaGeneration: 2)
+        send(stream.parameterSets, endsThePicture: false)
+        send(stream.pictures[5], endsThePicture: true)
+
+        XCTAssertEqual(manager.lossStatsSnapshot.picturesStoodIn, 0)
+        XCTAssertEqual(manager.lossStatsSnapshot.picturesWithheld, 0)
+    }
+
+    // MARK: - When nothing can stand in
+
+    /// Pictures stand in for four seconds of lost ones at the most. After a
+    /// longer outage each picture that comes is made from one that is not
+    /// there, a Mac sends no other key frame, and the last picture shown
+    /// stayed on the screen until the session ended. Such a stream is noticed
+    /// and asked for again, and the new one is shown.
+    func testAStreamWhosePicturesCannotBeMadeIsAskedForAgain() throws {
+        let lost = HEVCReferenceTracker.maximumStandIns + 60
+        let stream = try encodedStream(pictures: 10 + lost + 30, width: 192, height: 128)
+        let receiver = StreamReceiver(width: 192, height: 128)
+        defer { receiver.manager.stopStream() }
+        var watch = VideoStreamWatch(coversTheStart: false)
+        var now: UInt64 = 1_000_000_000
+
+        receiver.send(stream.parameterSets, endsThePicture: false)
+        stream.pictures[..<10].forEach { receiver.send($0) }
+        receiver.waitForPictures(10)
+        XCTAssertEqual(receiver.shown, 10)
+        XCTAssertEqual(watch.observe(receiver, at: now), .none)
+
+        receiver.lose(stream.pictures[10..<(10 + lost)])
+        // The 30 that come after, over three seconds.
+        var askedAfter: UInt64?
+        for units in stream.pictures[(10 + lost)...] {
+            receiver.send(units)
+            now += 100_000_000
+            if watch.observe(receiver, at: now) == .askForNewStream {
+                askedAfter = askedAfter ?? now
+            }
+        }
+        receiver.settle()
+        XCTAssertEqual(receiver.manager.decodeProgress.arrivedPictureCount, 40)
+        XCTAssertEqual(receiver.shown, 10, "nothing that came after the outage can be shown")
+        let asked = try XCTUnwrap(askedAfter, "the stream is asked for again")
+        XCTAssertEqual(Double(asked - 1_000_000_000) / 1e9, 2.1, accuracy: 0.11)
+
+        // The new stream starts with a key frame.
+        receiver.manager.prepareForStreamReconfiguration(mediaGeneration: 2)
+        receiver.send(stream.parameterSets, endsThePicture: false)
+        stream.pictures[..<10].forEach { receiver.send($0) }
+        receiver.waitForPictures(20)
+        XCTAssertEqual(receiver.shown, 20)
+    }
+
+    /// A decoder can fail to be made: an iPhone keeps its decoder from an app
+    /// that is not in front. The one before was given up by then, and without
+    /// it there was taken to be nothing to rebuild, however often it was
+    /// asked for.
+    func testADecoderThatCouldNotBeMadeIsMadeLater() throws {
+        let stream = try encodedStream(pictures: 2, width: 192, height: 128)
+        let receiver = StreamReceiver(width: 192, height: 128)
+        defer { receiver.manager.stopStream() }
+        receiver.send(stream.parameterSets, endsThePicture: false)
+        receiver.manager.simulateDecoderFailureForTesting(status: -12903, ssrc: 7)
+        // No decoder can be made from this.
+        receiver.send([Data([0x42, 0x01, 0xff])], endsThePicture: false)
+        XCTAssertFalse(receiver.manager.recoverDecoderInSession())
+
+        receiver.send(stream.parameterSets, endsThePicture: false)
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(receiver.manager.recoverDecoderInSession())
+        XCTAssertFalse(receiver.manager.hasLatchedDecoderFailure)
+        receiver.send(stream.pictures[0])
+        receiver.waitForPictures(1)
+        XCTAssertEqual(receiver.shown, 1)
+    }
+
+    /// The decoder made after a failure can fail as well, with the very next
+    /// picture. The manager turns down another so soon, a failure is reported
+    /// once, and the second of two displays, which was rebuilt only when one
+    /// was, showed nothing from then on.
+    func testADecoderThatFailsAgainAtOnceIsMadeAgainInTheEnd() async throws {
+        let stream = try encodedStream(pictures: 1, width: 192, height: 128)
+        let receiver = StreamReceiver(width: 192, height: 128)
+        defer { receiver.manager.stopStream() }
+        receiver.send(stream.parameterSets, endsThePicture: false)
+        let queue = DispatchQueue(label: "media")
+
+        receiver.manager.simulateDecoderFailureForTesting(status: -12903, ssrc: 7)
+        let first = await VideoStreamRecovery.rebuildFailedDecoder(
+            of: receiver.manager, on: queue, pause: .milliseconds(60))
+        XCTAssertTrue(first)
+        receiver.manager.simulateDecoderFailureForTesting(status: -12903, ssrc: 7)
+        XCTAssertFalse(receiver.manager.recoverDecoderInSession(), "it is too soon for another")
+        let second = await VideoStreamRecovery.rebuildFailedDecoder(
+            of: receiver.manager, on: queue, pause: .milliseconds(60))
+        XCTAssertTrue(second)
+        XCTAssertFalse(receiver.manager.hasLatchedDecoderFailure)
     }
 
     // MARK: - Helpers
@@ -403,18 +589,89 @@ final class HEVCStandInPictureTests: XCTestCase {
         for plane in 0..<planes {
             let isPlanar = CVPixelBufferIsPlanar(first)
             let height = isPlanar ? CVPixelBufferGetHeightOfPlane(first, plane) : CVPixelBufferGetHeight(first)
-            let width = isPlanar ? CVPixelBufferGetWidthOfPlane(first, plane) : CVPixelBufferGetWidth(first)
             let firstRow = isPlanar ? CVPixelBufferGetBytesPerRowOfPlane(first, plane) : CVPixelBufferGetBytesPerRow(first)
             let secondRow = isPlanar ? CVPixelBufferGetBytesPerRowOfPlane(second, plane) : CVPixelBufferGetBytesPerRow(second)
             guard let a = isPlanar ? CVPixelBufferGetBaseAddressOfPlane(first, plane) : CVPixelBufferGetBaseAddress(first),
                   let b = isPlanar ? CVPixelBufferGetBaseAddressOfPlane(second, plane) : CVPixelBufferGetBaseAddress(second)
             else { return false }
-            let bytesPerPixel = max(1, min(firstRow, secondRow) / max(1, width))
-            for y in 0..<height where memcmp(a + y * firstRow, b + y * secondRow, width * bytesPerPixel) != 0 {
+            guard let used = Self.bytesInARow(of: first, plane: plane), used <= min(firstRow, secondRow)
+            else { return false }
+            for y in 0..<height where memcmp(a + y * firstRow, b + y * secondRow, used) != 0 {
                 return false
             }
         }
         return true
+    }
+
+    /// How much of a row is picture. A decoder that is a program leaves room
+    /// after it, half the row and more, and what is in there can be anything.
+    private static func bytesInARow(of picture: CVPixelBuffer, plane: Int) -> Int? {
+        guard let format = CVPixelFormatDescriptionCreateWithPixelFormatType(
+            kCFAllocatorDefault, CVPixelBufferGetPixelFormatType(picture)) as? [String: Any]
+        else { return nil }
+        let planes = format[kCVPixelFormatPlanes as String] as? [[String: Any]]
+        guard let bits = (planes?[plane] ?? format)[kCVPixelFormatBitsPerBlock as String] as? Int
+        else { return nil }
+        let width = planes == nil
+            ? CVPixelBufferGetWidth(picture) : CVPixelBufferGetWidthOfPlane(picture, plane)
+        return width * bits / 8
+    }
+}
+
+/// Takes a stream of one source as it comes over the network, and counts what
+/// is shown of it.
+private final class StreamReceiver: @unchecked Sendable {
+    let manager = VideoStreamManager()
+    private let lock = NSLock()
+    private var shownCount = 0
+    private var sequence: UInt16 = 0
+
+    init(width: Int, height: Int) {
+        manager.startStream(
+            streamID: 1, width: width, height: height,
+            usesDecodingOrderNumbers: false, numberOfTiles: 1
+        ) { [weak self] _, _ in
+            guard let self else { return }
+            lock.withLock { self.shownCount += 1 }
+        }
+    }
+
+    var shown: Int { lock.withLock { shownCount } }
+
+    func send(_ units: [Data], endsThePicture: Bool = true) {
+        for (index, unit) in units.enumerated() {
+            let isLast = endsThePicture && index == units.count - 1
+            var packet = Data([
+                0x80, (isLast ? 0x80 : 0) | 100,
+                UInt8(sequence >> 8), UInt8(sequence & 0xff),
+                0, 0, 0, 1,
+                0, 0, 0, 7,
+            ])
+            packet.append(unit)
+            sequence &+= 1
+            manager.feedRTPData(packet)
+        }
+    }
+
+    func lose(_ pictures: ArraySlice<[Data]>) {
+        sequence &+= UInt16(pictures.reduce(0) { $0 + $1.count })
+    }
+
+    func waitForPictures(_ count: Int) {
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while shown < count, Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+    }
+
+    /// Long enough for a picture that is going to be shown to have been.
+    func settle() { Thread.sleep(forTimeInterval: 0.2) }
+}
+
+private extension VideoStreamWatch {
+    mutating func observe(_ receiver: StreamReceiver, at now: UInt64) -> Action {
+        let progress = receiver.manager.decodeProgress
+        return observe(
+            arrived: progress.arrivedPictureCount, submitted: progress.submittedFrameCount,
+            shown: UInt64(receiver.shown), nowNanos: now)
     }
 }
 

@@ -27,6 +27,8 @@ final class RemoteDesktopWindow: @unchecked Sendable {
     /// The keysym each key that is down went down as, by hardware keycode.
     private var pressedKeys: [UInt32: UInt32] = [:]
     private var cursors: [Int: OpaquePointer] = [:]
+    /// The handler that follows the clipboard, which outlives the window.
+    private var clipboardHandler: (clipboard: UnsafeMutableRawPointer, number: gulong)?
     private var resizeGeneration = 0
     private var started = false
     private var ended = false
@@ -104,6 +106,10 @@ final class RemoteDesktopWindow: @unchecked Sendable {
         let port = address.port
         let client = RDPClient(
             configuration: configuration,
+            devices: RDPDevices(
+                player: computer.playsSound ? Loudspeaker() : nil,
+                microphone: computer.sharesMicrophone ? Microphone() : nil,
+                folders: computer.folders.map { RDPFolder(name: $0.name, path: $0.path, isReadOnly: $0.isReadOnly) }),
             dial: { try await SocketByteStream.connect(host: host, port: port) },
             trust: { [weak self] certificate in await self?.vouch(for: certificate) ?? false })
         self.client = client
@@ -123,20 +129,26 @@ final class RemoteDesktopWindow: @unchecked Sendable {
                 guard let self else { return }
                 switch event {
                 case .phase(let phase):
-                    onGtk { self.showStatus(Messages.phase(phase)) }
+                    whileOpen { self.showStatus(Messages.phase(phase)) }
                 case .desktop(let width, let height):
-                    onGtk { self.makeDesktop(width: width, height: height) }
+                    whileOpen { self.makeDesktop(width: width, height: height) }
                 case .picture:
                     let updates = await client.takeUpdates()
-                    onGtk { self.apply(updates) }
+                    whileOpen { self.apply(updates) }
                 case .pointer(let update):
-                    onGtk { self.setPointer(update) }
+                    whileOpen { self.setPointer(update) }
                 case .clipboardText(let text):
-                    onGtk { self.setLocalClipboard(text) }
+                    whileOpen { self.setLocalClipboard(text) }
                 case .bell:
-                    onGtk { gtk_widget_error_bell(self.area) }
+                    whileOpen { gtk_widget_error_bell(self.area) }
+                case .folderNotShared(let folder, let problem):
+                    whileOpen {
+                        Dialog.tell(
+                            on: self.window, message: "The PC does not have “\(folder.name)”",
+                            detail: Messages.describe(problem))
+                    }
                 case .ended(let error):
-                    onGtk { self.end(error) }
+                    whileOpen { self.end(error) }
                     return
                 }
             }
@@ -146,9 +158,16 @@ final class RemoteDesktopWindow: @unchecked Sendable {
                 try await client.connect()
             } catch {
                 guard let self else { return }
-                onGtk { self.end(error) }
+                whileOpen { self.end(error) }
             }
         }
+    }
+
+    /// Runs `body` on GTK's thread, unless the window has been closed by then:
+    /// its widgets are gone with it, and what the PC sent may still be waiting
+    /// for its turn.
+    private func whileOpen(_ body: @escaping @Sendable () -> Void) {
+        onGtk { if !self.closed { body() } }
     }
 
     /// The screen's scale, and the same in percent for Windows: 1.5 and 150
@@ -178,7 +197,10 @@ final class RemoteDesktopWindow: @unchecked Sendable {
         let known = Store.load().knownHosts[key]
         if known == fingerprint { return true }
         let answer = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            onGtk { self.ask(fingerprint: fingerprint, changed: known != nil) { continuation.resume(returning: $0) } }
+            onGtk {
+                guard !self.closed else { return continuation.resume(returning: false) }
+                self.ask(fingerprint: fingerprint, changed: known != nil) { continuation.resume(returning: $0) }
+            }
         }
         if answer {
             var settings = Store.load()
@@ -216,8 +238,7 @@ final class RemoteDesktopWindow: @unchecked Sendable {
     // MARK: - The picture
 
     private func makeDesktop(width: Int, height: Int) {
-        if let surface { cairo_surface_destroy(surface) }
-        pixels?.deallocate()
+        freePicture()
         let count = width * height * 4
         let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: count)
         buffer.initialize(repeating: 0, count: count)
@@ -228,6 +249,14 @@ final class RemoteDesktopWindow: @unchecked Sendable {
         gtk_widget_set_visible(status, 0)
         gtk_widget_grab_focus(area)
         gtk_widget_queue_draw(area)
+    }
+
+    /// Cairo's surface goes first, as it reads the pixels.
+    private func freePicture() {
+        if let surface { cairo_surface_destroy(surface) }
+        surface = nil
+        pixels?.deallocate()
+        pixels = nil
     }
 
     private func apply(_ updates: [(RDPRect, Data)]) {
@@ -374,9 +403,10 @@ final class RemoteDesktopWindow: @unchecked Sendable {
 
         if computer.sharesClipboard, let display = gdk_display_get_default() {
             let clipboard = gdk_display_get_clipboard(display)!
-            Signal.plain(UnsafeMutableRawPointer(clipboard), "changed") { [unowned self] in
+            let number = Signal.plain(UnsafeMutableRawPointer(clipboard), "changed") { [unowned self] in
                 self.localClipboardChanged(clipboard)
             }
+            clipboardHandler = (UnsafeMutableRawPointer(clipboard), number)
         }
     }
 
@@ -461,14 +491,24 @@ final class RemoteDesktopWindow: @unchecked Sendable {
         guard !ended else { return }
         ended = true
         input?.finish()
-        guard let error, !closed else { return }
+        guard let error else { return }
         gtk_label_set_text(cgtk_label(object(status)), Messages.describe(error))
         gtk_widget_set_visible(status, 1)
     }
 
     private func close() {
         closed = true
+        ended = true
         input?.finish()
         if let client { Task { await client.disconnect() } }
+
+        if let (clipboard, number) = clipboardHandler { g_signal_handler_disconnect(clipboard, number) }
+        clipboardHandler = nil
+        freePicture()
+        for cursor in cursors.values { g_object_unref(UnsafeMutableRawPointer(cursor)) }
+        cursors.removeAll()
+        // The widgets go once this has returned to GTK, and may still call
+        // back into this object until then.
+        onGtk { App.release(self) }
     }
 }

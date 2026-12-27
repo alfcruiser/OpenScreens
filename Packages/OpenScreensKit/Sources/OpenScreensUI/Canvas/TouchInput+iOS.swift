@@ -7,6 +7,9 @@ import rootshellVNC
 
 /// Bookkeeping for gestures in progress.
 struct TouchState {
+    var fingers: [ObjectIdentifier: AppleDirectTouch.Contact] = [:]
+    var fingerDisplay: UInt32?
+
     enum TwoFingerMode {
         case undecided, scroll, zoom
     }
@@ -56,6 +59,62 @@ struct TouchState {
 // MARK: - Gestures
 
 extension RemoteCanvasView: UIGestureRecognizerDelegate {
+
+    private var nativeDisplay: UInt32? {
+        session.directTouchDisplayID
+    }
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                                  shouldReceive touch: UITouch) -> Bool {
+        touch.type != .direct || (nativeDisplay == nil && touchState.fingers.isEmpty)
+    }
+
+    private func updateFingers(_ touches: Set<UITouch>, phase: AppleDirectTouch.Phase) {
+        guard !touchState.fingers.isEmpty || touches.contains(where: { $0.type == .direct && $0.phase == .began }) else { return }
+        let size = session.remoteSize
+        guard let display = nativeDisplay, size.width > 0, size.height > 0,
+              touchState.fingerDisplay == nil || touchState.fingerDisplay == display else {
+            cancelFingers()
+            return
+        }
+        var changed = false
+        for touch in touches where touch.type == .direct {
+            let key = ObjectIdentifier(touch)
+            let previous = touchState.fingers[key]
+            let began = touch.phase == .began
+            guard began || previous != nil else { continue }
+            guard let id = previous?.id ?? (UInt8(0)...4).first(where: { candidate in
+                !touchState.fingers.values.contains { $0.id == candidate }
+            }) else { continue }
+            let location = touch.location(in: self)
+            if let p = session.viewport.remotePoint(for: location, clamped: !began),
+               let contact = AppleDirectTouch.Contact(id: id, x: p.x / max(1, size.width - 1),
+                                                       y: p.y / max(1, size.height - 1), phase: phase) {
+                touchState.fingers[key] = contact
+            } else if previous != nil && phase != .touching {
+                touchState.fingers[key]?.phase = phase
+            } else { continue }
+            changed = true
+        }
+        guard changed else { return }
+        touchState.fingerDisplay = display
+        flushFingers()
+    }
+
+    private func flushFingers() {
+        if let display = touchState.fingerDisplay, session.canSendInput,
+           let report = AppleDirectTouch(displayID: display, contacts: Array(touchState.fingers.values)) {
+            session.engine.sendDirectTouch(report)
+        }
+        touchState.fingers = touchState.fingers.filter { $0.value.phase == .touching }
+        if touchState.fingers.isEmpty { touchState.fingerDisplay = nil }
+    }
+
+    func cancelFingers() {
+        guard !touchState.fingers.isEmpty else { return }
+        for key in Array(touchState.fingers.keys) { touchState.fingers[key]?.phase = .cancelled }
+        flushFingers()
+    }
 
     private var isTrackpadMode: Bool {
         session.settings.touchInput == .trackpad
@@ -322,7 +381,10 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     }
 
     private func drag(_ recognizer: UILongPressGestureRecognizer, button: PointerButtons) {
-        guard session.canSendInput else { return }
+        // A drag can end while the connection is being made again, and is
+        // over then all the same. Its button would otherwise be held in
+        // everything the next touch does.
+        guard session.canSendInput || recognizer.state.isOver else { return }
         let viewPoint = recognizer.location(in: self)
         switch recognizer.state {
         case .began:
@@ -375,7 +437,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     private static let stragglerAllowance: TimeInterval = 0.3
 
     @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
-        guard session.canSendInput, !touchState.isDragging else { return }
+        guard session.canSendInput || recognizer.state.isOver, !touchState.isDragging else { return }
         if recognizer.state == .began,
            CACurrentMediaTime() - touchState.multiFingerEnded < Self.stragglerAllowance {
             // The last finger of a scroll sliding off: it neither moves the
@@ -383,7 +445,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
             touchState.ignoresStraggler = true
         }
         if touchState.ignoresStraggler {
-            if [.ended, .cancelled, .failed].contains(recognizer.state) {
+            if recognizer.state.isOver {
                 touchState.ignoresStraggler = false
             }
             return
@@ -433,11 +495,12 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     /// Holds or lets go of the button where the pointer is, so a deck's
     /// trackpad can drag.
     func setDragAtPointer(_ isDown: Bool) {
-        guard session.canSendInput else { return }
         if isDown {
+            guard session.canSendInput else { return }
             buttons.insert(.left)
             haptic(.medium)
         } else {
+            // Whether or not there is a connection to say so on.
             buttons.remove(.left)
         }
         session.pointer(buttons: buttons, at: pointerLocation)
@@ -446,7 +509,9 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     // MARK: Two fingers: scroll or zoom
 
     @objc private func handleTwoFingerPan(_ recognizer: UIPanGestureRecognizer) {
-        guard session.isConnected else { return }
+        // Fingers can be lifted while the connection is being made again, and
+        // are gone then all the same.
+        guard session.isConnected || recognizer.state.isOver else { return }
         let centroid = recognizer.location(in: self)
         switch recognizer.state {
         case .began:
@@ -495,7 +560,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     }
 
     @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
-        guard session.isConnected else { return }
+        guard session.isConnected || recognizer.state.isOver else { return }
         let centroid = recognizer.location(in: self)
         if isTrackpadPinch {
             // A pinch on a trackpad is the Mac's, as on a Mac's own trackpad.
@@ -780,7 +845,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     }
 
     @objc private func handlePointerScroll(_ recognizer: UIPanGestureRecognizer) {
-        guard session.canSendInput else { return }
+        guard session.canSendInput || recognizer.state.isOver else { return }
         switch recognizer.state {
         case .began:
             stopMomentum()
@@ -862,7 +927,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     }
 
     /// The touch among `touches` that is a pointing device or a Pencil.
-    /// Finger touches are left to the gesture recognisers.
+    /// Fingers go to the Mac directly or through the gesture recognisers.
     private func precisionTouch(in touches: Set<UITouch>) -> UITouch? {
         touches.first { $0.type == .indirectPointer || $0.type == .pencil }
     }
@@ -870,6 +935,11 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // Whatever the touch turns out to be, it is on the remote screen.
         session.canvasBridge.canvasTouches &+= 1
+        if nativeDisplay != nil, touches.contains(where: { $0.type == .direct }) {
+            claimFocus()
+            stopMomentum()
+            updateFingers(touches, phase: .touching)
+        }
         guard session.canSendInput, let touch = precisionTouch(in: touches) else {
             super.touchesBegan(touches, with: event)
             return
@@ -882,6 +952,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     }
 
     public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        updateFingers(touches, phase: .touching)
         guard session.canSendInput, let touch = precisionTouch(in: touches) else {
             super.touchesMoved(touches, with: event)
             return
@@ -898,6 +969,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     }
 
     public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        updateFingers(touches, phase: .lifted)
         guard let touch = precisionTouch(in: touches) else {
             super.touchesEnded(touches, with: event)
             return
@@ -906,6 +978,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     }
 
     public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        updateFingers(touches, phase: .cancelled)
         guard let touch = precisionTouch(in: touches) else {
             super.touchesCancelled(touches, with: event)
             return
@@ -988,6 +1061,7 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
     /// Releases anything held down, so nothing stays stuck when the view
     /// stops receiving events.
     func releaseAllInput() {
+        cancelFingers()
         if !buttons.isEmpty {
             buttons = []
             session.pointer(buttons: [], at: pointerLocation)
@@ -1013,6 +1087,11 @@ extension RemoteCanvasView: UIPointerInteractionDelegate {
               session.engine.activeCursorRendering == .client else { return nil }
         return .hidden()
     }
+}
+
+private extension UIGestureRecognizer.State {
+    /// The gesture is over, whichever way it ended.
+    var isOver: Bool { self == .ended || self == .cancelled || self == .failed }
 }
 
 // MARK: - Files dropped on the picture

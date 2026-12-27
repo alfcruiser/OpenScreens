@@ -8,9 +8,18 @@ public struct SettingsView: View {
     @Environment(AppModel.self) private var model
     #if os(macOS)
     @State private var pane = SettingsView.initialPane
-    #endif
 
     public init() {}
+    #else
+    @Environment(\.dismiss) private var dismiss
+    private let onDemo: () -> Void
+
+    /// - Parameter onDemo: Told as this closes for the demo computer, which
+    ///   is to be opened then.
+    public init(onDemo: @escaping () -> Void) {
+        self.onDemo = onDemo
+    }
+    #endif
 
     #if os(macOS)
     /// The panes of the Mac's Settings window.
@@ -65,6 +74,9 @@ public struct SettingsView: View {
         NavigationStack {
             List {
                 StarSection()
+                if model.pro.isForSale {
+                    ProSection()
+                }
                 Section {
                     link("General", "gearshape") { GeneralSettingsPane() }
                     link("Connection Defaults", "slider.horizontal.3") { DefaultConnectionPane() }
@@ -77,10 +89,19 @@ public struct SettingsView: View {
                 Section {
                     link("Privacy & Backup", "hand.raised") { PrivacySettingsPane() }
                     link("About", "info.circle") { AboutPane() }
+                    Button("Try the Demo Computer", systemImage: "play.desktopcomputer") {
+                        onDemo()
+                        dismiss()
+                    }
                 }
                 FollowSection()
             }
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
         #endif
     }
@@ -106,6 +127,9 @@ public struct SettingsView: View {
 
 struct GeneralSettingsPane: View {
     @Environment(AppModel.self) private var model
+    #if os(macOS)
+    @State private var mcpPortText = ""
+    #endif
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -115,6 +139,14 @@ struct GeneralSettingsPane: View {
                     ForEach(LibraryLayout.allCases) { layout in
                         Text(layout.title).tag(layout)
                     }
+                }
+                if settings.libraryLayout == .grid {
+                    Picker("Card Size", selection: $settings.libraryCardSize) {
+                        ForEach(LibraryCardSize.allCases) { size in
+                            Text(size.title).tag(size)
+                        }
+                    }
+                    Toggle("Group by Tag", isOn: $settings.groupsLibraryByTag)
                 }
                 Picker("Sort By", selection: $settings.librarySort) {
                     ForEach(LibrarySort.allCases) { sort in
@@ -128,8 +160,15 @@ struct GeneralSettingsPane: View {
             }
 
             Section {
+                #if os(macOS)
+                Toggle("Open New Sessions in Tabs", isOn: $settings.opensSessionsInTabs)
+                #endif
                 Toggle("Keep This Device Awake While Connected", isOn: $settings.keepsDisplayAwake)
+                #if os(iOS)
+                // A Mac's session ends with its window, which is not closed
+                // by a stray touch.
                 Toggle("Ask Before Disconnecting", isOn: $settings.confirmsDisconnect)
+                #endif
                 Toggle("Show Connection Statistics", isOn: $settings.showsStatisticsOverlay)
                 #if os(iOS)
                 Toggle("Haptic Feedback", isOn: $settings.hapticFeedback)
@@ -137,9 +176,78 @@ struct GeneralSettingsPane: View {
             } header: {
                 Text("Sessions")
             }
+
+            #if os(macOS)
+            Section {
+                Toggle("Enable Local MCP Server", isOn: $settings.mcpServerEnabled)
+                if settings.mcpServerEnabled {
+                    TextField("Port", text: $mcpPortText, prompt: Text(verbatim: String(AppSettings.defaultMCPServerPort)))
+                        .onSubmit(applyMCPPort)
+                        .onChange(of: mcpPortText) { _, value in
+                            if let port = Int(value.trimmingCharacters(in: .whitespaces)),
+                               (1024...65535).contains(port) {
+                                settings.mcpServerPort = port
+                            }
+                        }
+                    LabeledContent("Status") {
+                        Text(mcpStatusText)
+                            .foregroundStyle(mcpStatusIsError ? .orange : .secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    HStack(spacing: 12) {
+                        Button("Copy Endpoint URL") {
+                            let port = Int(model.mcpServer.listeningPort ?? UInt16(settings.mcpServerPort))
+                            Pasteboard.copy("http://127.0.0.1:\(port)/mcp")
+                        }
+                        Button("Copy Client Config") {
+                            let port = Int(model.mcpServer.listeningPort ?? UInt16(settings.mcpServerPort))
+                            Pasteboard.copy(LocalMCPServer.clientConfigurationJSON(port: port))
+                        }
+                    }
+                }
+            } header: {
+                Text("Local MCP Server")
+            } footer: {
+                Text("Listens on localhost (127.0.0.1) only so local tools can list, search, add and edit computers or open sessions. Passwords never leave OpenScreens, and requests are refused while the app is locked.")
+            }
+            #endif
         }
         .formStyle(.grouped)
+        #if os(macOS)
+        .onAppear {
+            mcpPortText = String(model.settings.mcpServerPort)
+        }
+        #endif
     }
+
+    #if os(macOS)
+    private func applyMCPPort() {
+        if let port = Int(mcpPortText.trimmingCharacters(in: .whitespaces)),
+           (1024...65535).contains(port) {
+            model.settings.mcpServerPort = port
+        } else {
+            mcpPortText = String(model.settings.mcpServerPort)
+        }
+    }
+
+    private var mcpStatusIsError: Bool {
+        if case .failed = model.mcpServer.status { return true }
+        return false
+    }
+
+    private var mcpStatusText: String {
+        switch model.mcpServer.status {
+        case .stopped:
+            String(localized: "Off")
+        case .starting:
+            String(localized: "Starting…")
+        case .listening(let port):
+            String(localized: "Listening on http://127.0.0.1:\(String(port))/mcp")
+        case .failed(let message):
+            message
+        }
+    }
+    #endif
 }
 
 // MARK: - Connection defaults
@@ -272,6 +380,7 @@ private struct ShortcutEditor: View {
             Form {
                 Section {
                     TextField("Name", text: $shortcut.name, prompt: Text("Show Launchpad"))
+                        .named("Name")
                 }
                 Section("Modifiers") {
                     modifierToggle("⌃  Control", .control)
@@ -389,6 +498,14 @@ struct PrivacySettingsPane: View {
                 Button("Clear Saved Previews") {
                     model.previews.removeAll()
                 }
+                Link(destination: AppLinks.privacyPolicy) {
+                    OutsideLinkLabel {
+                        Text("Privacy Policy")
+                            .foregroundStyle(Color.primary)
+                    } icon: {
+                        Image(systemName: "hand.raised")
+                    }
+                }
             } header: {
                 Text("Privacy")
             } footer: {
@@ -427,6 +544,14 @@ struct PrivacySettingsPane: View {
                                 restore(backup)
                             }
                         }
+                    }
+                }
+                if let error = model.library.backupError {
+                    Label {
+                        Text("The last automatic backup could not be written. \(error)")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
                     }
                 }
             } header: {
@@ -473,15 +598,20 @@ struct PrivacySettingsPane: View {
             titleVisibility: .visible
         ) {
             Button("Erase on All My Devices", role: .destructive) {
-                model.eraseAllContent(everywhere: true)
+                erase(everywhere: true)
             }
             Button("Erase This Device Only", role: .destructive) {
-                model.eraseAllContent(everywhere: false)
+                erase(everywhere: false)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Erasing on all your devices removes every saved computer through iCloud, along with every saved password and SSH key. Erasing this device only removes the library, trusted servers, previews and preferences here, turns iCloud sync off on this device, and leaves your keychain alone. Neither can be undone.")
+            Text("Erasing on all your devices removes every saved computer through iCloud, along with every saved password and SSH key. Erasing this device only removes the library, trusted servers, previews and preferences here, turns iCloud sync off on this device, and leaves your keychain alone. Both remove this device's automatic backups. Neither can be undone.")
         }
+    }
+
+    private func erase(everywhere: Bool) {
+        model.eraseAllContent(everywhere: everywhere)
+        backups = model.library.automaticBackups()
     }
 
     private var syncStatus: String {
@@ -527,6 +657,8 @@ struct LibraryBackupDocument: FileDocument {
 // MARK: - About
 
 struct AboutPane: View {
+    @Environment(AppModel.self) private var model
+
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -544,7 +676,7 @@ struct AboutPane: View {
                     Text(version)
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Text("Free and open-source remote desktop for Mac, iPhone and iPad.")
+                    Text("Open-source remote desktop for Mac, iPhone and iPad.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -561,29 +693,22 @@ struct AboutPane: View {
             #endif
 
             Section {
-                outsideLink("Source Code on GitHub", "chevron.left.forwardslash.chevron.right", AppLinks.repository)
-                outsideLink("Report a Problem", "ladybug", AppLinks.issues)
+                #if os(iOS)
+                NavigationLink {
+                    ChangeLogView()
+                } label: {
+                    Label("Release Notes", systemImage: "sparkles")
+                }
+                #else
                 outsideLink("Release Notes", "sparkles", AppLinks.releases)
+                #endif
+                outsideLink("Help and Support", "questionmark.circle", AppLinks.support)
+                outsideLink("Report a Problem", "ladybug", AppLinks.issues)
+                outsideLink("Privacy Policy", "hand.raised", AppLinks.privacyPolicy)
+                outsideLink("Source Code on GitHub", "chevron.left.forwardslash.chevron.right", AppLinks.repository)
             }
 
-            Section {
-                acknowledgement(
-                    "rootshellVNC",
-                    "RFB protocol engine with Apple Screen Sharing support. MIT License, © Rootshell LLC, Kit Knox.")
-                acknowledgement(
-                    String(localized: "SwiftNIO and SwiftNIO SSH"),
-                    "Networking and SSH transport. Apache License 2.0, © Apple Inc. and the SwiftNIO project authors.")
-                acknowledgement(
-                    "BigInt",
-                    "Arbitrary-precision arithmetic. MIT License, © Károly Lőrentey.")
-                acknowledgement(
-                    String(localized: "Contributors"),
-                    "Code contributed before OpenScreens moved to the GPL. MIT License, © Justus Tan, anatoly505, Aland Baban, Zach Langbert, Sangrak Choi, Pilar Perez, Mohammad Abu-Garbeyyeh.")
-            } header: {
-                Text("Acknowledgements")
-            } footer: {
-                Text("OpenScreens is released under the GNU General Public License, version 3 or later. It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.")
-            }
+            AcknowledgementsSection()
         }
         .formStyle(.grouped)
     }
@@ -596,17 +721,6 @@ struct AboutPane: View {
             } icon: {
                 Image(systemName: systemImage)
             }
-        }
-    }
-
-    private func acknowledgement(_ name: String, _ detail: LocalizedStringKey) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .font(.body.weight(.medium))
-            Text(detail)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

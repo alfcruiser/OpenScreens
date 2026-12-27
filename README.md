@@ -4,7 +4,7 @@
 
 # OpenScreens
 
-**Remote desktop for Mac, iPhone and iPad. Free and open source.**
+**Open-source remote desktop for Mac, iPhone and iPad.**
 
 Control a Mac the way Apple's own Screen Sharing does, High Performance and sound included.<br>
 From an iPhone, an iPad or another Mac. Windows too, over Remote Desktop, and Linux over VNC.<br>
@@ -13,7 +13,7 @@ No account, no subscription, and nothing of this project's between you and your 
 [![CI](https://github.com/burakgon/OpenScreens/actions/workflows/ci.yml/badge.svg)](https://github.com/burakgon/OpenScreens/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/burakgon/OpenScreens?label=download)](https://github.com/burakgon/OpenScreens/releases/latest)
 [![Stars](https://img.shields.io/github/stars/burakgon/OpenScreens?style=flat&label=stars&color=dfb317)](https://github.com/burakgon/OpenScreens/stargazers)
-![Runs on](https://img.shields.io/badge/runs%20on-macOS%2026%20%C2%B7%20iOS%2026%20%C2%B7%20iPadOS%2026-black)
+![Runs on](https://img.shields.io/badge/runs%20on-macOS%2015%2B%20%C2%B7%20iOS%2026%20%C2%B7%20iPadOS%2026-black)
 ![Controls](https://img.shields.io/badge/controls-Mac%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Raspberry%20Pi-2ea043)
 ![Languages](https://img.shields.io/badge/in-English%20%C2%B7%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-8250df)
 ![Swift](https://img.shields.io/badge/Swift-6-orange)
@@ -27,28 +27,48 @@ No account, no subscription, and nothing of this project's between you and your 
 
 </div>
 
+- **Windows, with nothing to install.** Remote Desktop as Windows itself
+  speaks it, with every pixel as Windows drew it. Its sound comes out here,
+  its programs can hear your microphone, as a call needs, and folders of
+  yours are drives in its File Explorer. New in 1.10: you see for as long as
+  your microphone is heard that it is, and mute it with a press.
+  [More](#windows-with-nothing-to-install-on-it).
+- **Linux and Raspberry Pi, over VNC.** TigerVNC, TurboVNC and wayvnc send
+  what changes as it changes. With a tenth of a second there and back, text
+  on a TigerVNC desktop comes 50 times a second.
+  [Set one up](#windows-linux-and-raspberry-pi).
+- **From Linux, too.** A preview of the app for Linux connects to Windows
+  PCs, with their sound, the microphone and your folders.
+  [Get it](Apps/Linux/README.md).
+- **Try it with nothing to connect to.** New in 1.10: a demo computer, drawn
+  by the app itself, to type, draw, copy and hear something on.
+  [Where it is](#getting-started).
 - **High Performance, from a phone.** HEVC video at up to 60 frames a
   second, with the Mac's sound, on a desktop made for the screen in your
-  hand. Apple makes no Screen Sharing app for iPhone or iPad.
+  hand. Apple makes no Screen Sharing app for iPhone or iPad. In the app
+  from the App Store it runs for 20 minutes a day, and without a limit
+  with [Pro](#openscreens-pro).
 - **Smoother than Apple's own app.** Mac to Mac in Standard mode, 95 to 99%
   of the frames a Mac draws reach your screen, against 84 to 94% with
   Apple's Screen Sharing: [measured on the glass](#how-fast-it-is).
 - **A Mac's trackpad, on the glass.** New in 1.6: a pinch, a turn and a
   three-finger tap reach the Mac as its own pinch to zoom, rotate and Look
   Up. [How](#a-macs-trackpad-on-the-glass).
-- **Windows, with nothing to install.** Remote Desktop as Windows itself
-  speaks it: signed in with Network Level Authentication, and every pixel
-  as Windows drew it. New in 1.6.2: its look and scale, PC by PC.
-  [More](#windows-with-nothing-to-install-on-it).
+- **An iPad's keyboard, for the other computer.** New in 1.9: ⌘F, ⌘G and
+  the others that went to iPadOS' own menus get there, and ⌥ can stand in
+  for the ⌘ of ⌘Tab, ⌘Space and ⌘Q, which iPadOS gives to no app.
+  [How](#what-it-does).
 - **A folding iPhone is a laptop.** Stand an iPhone Duo up half open: the
   desktop above the fold, a MacBook's keyboard and trackpad below it.
   [See it](#an-iphone-duo-stood-up-is-a-laptop).
 - **Nothing in between.** Open source under the GPL. No account, no
-  analytics, and no server of this project's. Tailscale, SSH tunnels and an
-  SFTP file browser are built in.
+  subscription, no tracking, and no server of this project's. Tailscale,
+  SSH tunnels and an SFTP file browser are built in.
 
 <p align="center">
-  <b>OpenScreens is free, and stays free.</b> If it is useful to you, the ★ Star button at the top of this page is how other people find it.<br>
+  <b>The Mac app and the Linux app are free and have no limit.</b> So is the iPhone and iPad app, if you build it yourself.<br>
+  The one that is coming to the App Store is a free download, with High Performance for 20 minutes a day and <a href="#openscreens-pro">one thing to buy, once</a>, that takes that limit away. No subscription.<br>
+  If OpenScreens is useful to you, the ★ Star button at the top of this page is how other people find it.<br>
   Made by <a href="https://github.com/burakgon">Burak Goncu</a>. Follow on
   <a href="https://github.com/burakgon"><b>GitHub</b></a> ·
   <a href="https://x.com/bgnceo"><b>X</b></a> ·
@@ -60,9 +80,9 @@ No account, no subscription, and nothing of this project's between you and your 
 
 | Runs on | How to get it |
 |---|---|
-| **Mac**<br><sub>macOS 26 or later</sub> | **[Download the disk image](https://github.com/burakgon/OpenScreens/releases/latest)**, open it and drag OpenScreens to Applications. Signed with a Developer ID and notarised by Apple. |
-| **iPhone&nbsp;and&nbsp;iPad**<br><sub>iOS and iPadOS 26 or later</sub> | Not on the App Store yet. Until the TestFlight beta opens, [build it yourself](#building-from-source), which needs a Mac with Xcode and nothing else. One app for iPhone, iPad and the folding iPhone Duo. |
-| **Linux**,&nbsp;a&nbsp;preview<br><sub>GTK 4.12 or later</sub> | Download `OpenScreens-<version>-linux-x86_64.tar.gz` from the [latest release](https://github.com/burakgon/OpenScreens/releases/latest), unpack it and run `./openscreens`, or `./install.sh` to add it to your applications. It does Remote Desktop to Windows PCs; VNC and Macs are not in it yet. [Its own page](Apps/Linux/README.md) says more. |
+| **Mac**<br><sub>macOS 15 or later</sub> | **[Download the disk image](https://github.com/burakgon/OpenScreens/releases/latest)**, open it and drag OpenScreens to Applications. Signed with a Developer ID and notarised by Apple. |
+| **iPhone&nbsp;and&nbsp;iPad**<br><sub>iOS and iPadOS 26 or later</sub> | Coming to the App Store with version 1.11.0: a free download, with [one thing to buy](#openscreens-pro). One app for iPhone, iPad and the folding iPhone Duo. You can also [build it yourself](#on-your-own-iphone-or-ipad), with no limit in it. |
+| **Linux**,&nbsp;a&nbsp;preview<br><sub>GTK 4.12 or later</sub> | Download `OpenScreens-<version>-linux-x86_64.tar.gz` from the [latest release](https://github.com/burakgon/OpenScreens/releases/latest), unpack it and run `./openscreens`, or `./install.sh` to add it to your applications. It does Remote Desktop to Windows PCs, with sound, the microphone and shared folders; VNC and Macs are not in it yet. [Its own page](Apps/Linux/README.md) says more. |
 
 The Mac app keeps itself up to date from then on. A new version is announced
 at the top of the library with what is in it, and one click downloads it,
@@ -136,6 +156,10 @@ macOS.</sub>
   again. The picture before a lost one stands in for it, and the pictures
   after it are not held up:
   [what that mends, and what it does not](docs/PERFORMANCE.md#a-network-that-loses-packets).
+- **A Linux computer keeps up from far away.** With a tenth of a second
+  there and back, text that keeps changing on a TigerVNC desktop arrives 50
+  times a second. In 1.7 it came 9 times:
+  [how that was measured](docs/PERFORMANCE.md#linux-and-virtual-machines-over-vnc).
 
 Measured on the glass: a program reads, off the display itself, which of
 the other screen's frames a session showed, and how many refreshes late. A
@@ -189,13 +213,35 @@ with your Windows account. Nothing goes on the PC.
   instead, for games.
 - **The clipboard both ways.** Text copied on either side can be pasted on
   the other.
+- **Its sound here, and your voice there.** What Windows plays comes out of
+  this device, or out of the PC, or nowhere, as the PC's settings here say.
+  Turn the microphone on for a PC, and Teams, Zoom or whatever else runs
+  there has it as a recording device: it hears you while it records, and at
+  no other time. Both work at once, and on an iPhone or iPad the system is
+  asked to keep what comes out of the loudspeaker out of the microphone.
+- **You see that you are heard.** A red microphone is in the session for as
+  long as a program there records you, and in its Picture in Picture window.
+  Press it, or ⌃⌥⌘M on a Mac, and the microphone is closed until you press
+  again.
+- **Your folders as its drives.** Choose folders in the PC's settings, and
+  Windows has each as a drive under This PC, to read and write or only to
+  read. File Explorer and programs open, copy, rename and delete there as
+  on any disk. The PC gets at what is in those folders and at nothing else
+  of yours. Add one or take it away in the middle of a session. Which
+  folders those are stays on this device.
 - **The session it should be.** Windows puts you back in the session you
   left. If you sign out, or someone else takes the session over, the app
   says so and does not barge back in.
 
 <sub>An iPad in the Simulator, connected over Remote Desktop to a Windows 11
 evaluation copy in a virtual machine. Tested against Windows 11 Enterprise
-(version 26H2), from the Mac, iPhone and iPad apps.</sub>
+(version 26H2), from the Mac, iPhone and iPad apps. Sound, the microphone and
+folders were tried with version 24H2 and with xrdp on Linux: tones, which came
+through whole both ways, and files copied in both directions with File
+Explorer, which were the same afterwards. A call over WebRTC in Edge on the PC
+[worked](docs/PERFORMANCE.md#sound-over-remote-desktop), with both sides
+talking at once. A real microphone, Teams and Zoom have not been tried yet.
+[Say how it goes](https://github.com/burakgon/OpenScreens/issues).</sub>
 
 ## An iPhone Duo, stood up, is a laptop
 
@@ -295,7 +341,7 @@ is the inner screen of the Simulator's iPhone Duo, stood up half open.</sub>
 | **Mac** | Apple's Screen Sharing, the way Apple's own app does: High Performance mode with sound, Standard and Full Quality. |
 | **Linux** | VNC. TigerVNC, x11vnc, wayvnc, TurboVNC and KDE's Desktop Sharing each run for real in the [lab](scripts/compat-lab) that comes with the project, and sessions are tested against all five. |
 | **Raspberry Pi** | VNC as Raspberry Pi OS turns it on, signed in with your user name and password on the Pi. Tried against the same server set up the same way, and not yet on a Pi itself. |
-| **Windows** | Remote Desktop, built into Windows Pro, Enterprise and Education: nothing to install. Tested against Windows 11. Or VNC, through a server installed there: TightVNC and UltraVNC are tried against Windows 11, RealVNC Server not yet. |
+| **Windows** | Remote Desktop, built into Windows Pro, Enterprise and Education: nothing to install. With sound, your microphone and your folders. Tested against Windows 11. Or VNC, through a server installed there: TightVNC and UltraVNC are tried against Windows 11, RealVNC Server not yet. |
 | **Virtual machines** | The VNC console QEMU gives a virtual machine, as Proxmox, libvirt and virt-manager show it. Keys go by their place, as from a keyboard plugged into the machine. |
 
 The app itself runs on Mac, iPhone and iPad, and, as a preview that does
@@ -311,7 +357,9 @@ to the same Macs. What OpenScreens adds:
 
 - **iPhone and iPad.** Apple makes no Screen Sharing app for them. Here
   High Performance mode, with sound and a desktop made for the screen in
-  your hand, works from a phone.
+  your hand, works from a phone: for 20 minutes a day in the app from the
+  App Store, and without a limit with [Pro](#openscreens-pro) or in an app you
+  build yourself.
 - **Computers that are not Macs.** Windows over Remote Desktop, with
   nothing to install, and Linux and Raspberry Pi through the VNC servers
   people actually run, signed in to the way those servers ask:
@@ -322,8 +370,8 @@ to the same Macs. What OpenScreens adds:
   SSH.
 - **A library.** Groups, tags, previews and search, the same on every
   device through iCloud.
-- **The source.** Open source under the GPL. No account to make, nothing to
-  pay for and no analytics.
+- **The source.** Open source under the GPL. No account to make, no
+  subscription and no tracking.
 - **A smoother picture, and measured to be.** On the same Mac, in Standard
   mode, OpenScreens puts 95 to 99% of the frames the other screen draws on
   the glass and Screen Sharing 84 to 94%, at the same delay:
@@ -345,6 +393,9 @@ to the same Macs. What OpenScreens adds:
   own, which share the window: beside each other when it is wide, one above
   the other on a phone held upright. In Standard and Full Quality, One
   Display shows whichever of the Mac's displays you pick.
+- **HDR** in High Performance, for one display made at the size of your
+  window: what is brighter than white on the Mac is so here, on a display
+  that can show it. It is off until you turn it on in a computer's settings.
 - **Standard and Full Quality** modes for every Mac, and for Windows, Linux
   and Raspberry Pi computers running a VNC server. A VNC server with a
   desktop of its own, such as TigerVNC, makes it the size of your window
@@ -361,9 +412,11 @@ to the same Macs. What OpenScreens adds:
   decide? Send key positions instead, as Apple's client does.
 - Keystrokes to a Mac are encrypted, even in a session whose picture is not.
 - On iPhone and iPad: touch the thing you want to click, or use the screen as
-  a trackpad. Two-finger scrolling with momentum, pinch to zoom, right-click
-  and drag gestures, a key bar for modifiers, arrows and function keys, and
-  full support for hardware keyboards, trackpads, mice and Apple Pencil.
+  a trackpad. Against a Mac running macOS 27.3 or later, Touch mode sends
+  multitouch input natively to the Mac. Two-finger scrolling with momentum,
+  pinch to zoom, right-click and drag gestures, a key bar for modifiers,
+  arrows and function keys, and full support for hardware keyboards,
+  trackpads, mice and Apple Pencil.
 - **A Mac's trackpad gestures, as a Mac's.** On the trackpad under the
   picture, a pinch, a turn and a three-finger tap reach the Mac as its own
   pinch to zoom, rotate and Look Up:
@@ -380,6 +433,13 @@ to the same Macs. What OpenScreens adds:
   Password types the saved password where the cursor is.
 - On a Mac, ⌘Tab, ⌘Space and Mission Control can go to the remote computer
   as well, while the pointer is over its screen.
+- **On an iPad's keyboard**, shortcuts such as ⌘F, ⌘G and ⌥⌘F go to the
+  remote computer, and not to the menus iPadOS gives every app. A few it
+  gives to no app at all: ⌘Tab, ⌘Space, ⌘Q, ⌘H, ⌘M, ⌥⌘D and those for
+  screenshots. For them, **Use ⌥ as ⌘** in a computer's settings makes the
+  left or the right ⌥ the ⌘ of the remote computer, so that ⌥Tab is its
+  app switcher and ⌥Q quits. Found and tried in the Simulator with iPadOS
+  27.2, and not yet with a keyboard on an iPad.
 
 **Getting there**
 
@@ -392,12 +452,17 @@ to the same Macs. What OpenScreens adds:
   key. A server's key is shown before it is trusted, and a changed key stops
   the connection.
 - **Wake-on-LAN** wakes a sleeping computer first (from the Mac app).
-- `vnc://` links, a menu bar item on the Mac, and actions for Shortcuts.
+- `vnc://` links, a menu bar item on the Mac, actions for Shortcuts, and an
+  optional localhost-only MCP server for listing, searching, editing
+  computers and opening sessions from other local tools (passwords never
+  leave the app).
 
 **Your library**
 
-- Groups, tags, favourites, recents and search, as a grid of screen previews
-  or a list.
+- Groups, global and per-group tags shown on cards and in the list,
+  favourites, recents, search, sorting by manual order, name, last
+  connected, address, protocol or kind, collapsible tag sections and
+  compact cards.
 - **iCloud sync** keeps it the same on every device. Passwords stay in your
   keychain and never go into the library file, iCloud's copy of it or a
   backup.
@@ -406,11 +471,15 @@ to the same Macs. What OpenScreens adds:
 
 **While connected**
 
+- **Session tabs on the Mac.** Gather several open sessions into one window
+  with native macOS window tabs, or open new sessions as tabs automatically.
 - Shared clipboard. Curtain mode, which blanks the remote Mac's own screen
   while you work. Observe only. Lock the remote Mac when you disconnect.
 - **A Mac someone else is using** asks, as Apple's Screen Sharing does,
   whether to share their screen or log you in to a session of your own
-  beside theirs, which goes on undisturbed (in High Performance).
+  beside theirs, which goes on undisturbed (in High Performance). New in
+  1.11: over a bad network your session stays your own, or ends and says
+  why. It never turns into their screen by itself.
 - **Log in at the lock screen.** When a Mac is locked or at its login
   window, OpenScreens offers to type the password saved for it and press
   Return.
@@ -422,6 +491,11 @@ to the same Macs. What OpenScreens adds:
 - **Files.** Browse the computer's folders and copy files and whole folders
   in either direction, over SFTP, with nothing to install on the other end
   beyond Remote Login or an SSH server.
+- **With a Windows PC**, its sound, your microphone and your folders, over
+  Remote Desktop: [above](#windows-with-nothing-to-install-on-it).
+- **Reconnect** starts a session afresh in the same window. In High
+  Performance a Mac sends a whole picture only then, so this is what clears
+  a part of the screen that a bad network has left wrong.
 - Live statistics: mode, size, frame rate, bitrate, loss, whether the
   picture is decoded in hardware, how the connection is protected, and
   whether it goes through Tailscale.
@@ -451,6 +525,11 @@ to the same Macs. What OpenScreens adds:
 
 ## Getting started
 
+Only looking? **Try the Demo Computer** opens a small computer that the app
+draws by itself, with something to type, draw, copy and hear, and needs no
+network. It is in a library that is still empty, in Settings on iPhone and
+iPad, and in the Help menu on a Mac.
+
 On the Mac you want to control, open **System Settings › General › Sharing**
 and turn on **Screen Sharing**. For High Performance mode that Mac needs
 Apple silicon and macOS 14 or later.
@@ -458,11 +537,16 @@ Apple silicon and macOS 14 or later.
 In OpenScreens, pick the Mac from **Nearby**, or choose **Add Computer** and
 type its name or address. Sign in with your account on that Mac.
 
-The first time it runs, OpenScreens asks whether it may find devices on your
-local network. Allow it: macOS and iOS otherwise keep an app from every
-computer on your network, and a connection to one just never answers. The
-switch is under **Privacy & Security › Local Network** in System Settings if
-you change your mind.
+OpenScreens asks once whether it may find devices on your local network: on
+a Mac the first time it runs, on an iPhone or iPad when you open **Nearby**
+or connect to a computer there. Allow it: macOS and iOS otherwise keep an
+app from every computer on your network, and a connection to one just never
+answers. The switch is under **Privacy & Security › Local Network** in
+System Settings, or in Settings on an iPhone or iPad, if you change your
+mind.
+
+What your fingers do on an iPhone or iPad, and what to look at when
+something does not work, is in [Help and support](SUPPORT.md).
 
 ### Windows, Linux and Raspberry Pi
 
@@ -545,14 +629,19 @@ reach a computer from elsewhere:
 
 ## How a session is protected
 
-| | Sign-in | Keystrokes | Picture, clipboard and sound |
+| | Sign-in | Keystrokes | Picture, clipboard, sound and files |
 |---|---|---|---|
 | Mac, High Performance | Encrypted | Encrypted | Encrypted (AES, with SRTP for video and sound) |
 | Mac, Standard or Full Quality | Encrypted | Encrypted | **Not encrypted** |
 | Any computer through an SSH tunnel | Encrypted | Encrypted | Encrypted |
+| Windows, over Remote Desktop | Encrypted | Encrypted | Encrypted (TLS), and the microphone too |
 | VNC server with TLS or RSA-AES | Encrypted | Encrypted | Encrypted |
 | VNC server with RSA-AES for the sign-in only | Encrypted | Not encrypted | Not encrypted |
 | VNC server with a VNC password | Challenge–response | Not encrypted | Not encrypted |
+
+Files here are the ones you send to a Mac over Screen Sharing, and those in
+the folders you share with a Windows PC. **Browse Files** goes over SSH, and
+is encrypted whatever the mode.
 
 On your own network that is usually fine. Across networks you do not control,
 use Tailscale or an SSH tunnel. The statistics overlay always says which of
@@ -571,6 +660,16 @@ open OpenScreens.xcodeproj
 
 Choose the **OpenScreens** scheme for the Mac or **OpenScreens iOS** for
 iPhone and iPad, and run. Building for a simulator needs no team at all.
+
+### On your own iPhone or iPad
+
+An app you build yourself has no limit in it and nothing for sale. Any Apple
+Account will do for that, one that costs nothing too. In
+`Config/Signing.xcconfig` set `DEVELOPMENT_TEAM`, and a bundle identifier of
+your own. An account that costs nothing has no iCloud for its apps, so take it
+out there as well, with the line that is there for it: your library then stays
+on that one device. What such an account signs also runs for seven days only,
+and has to be installed from Xcode again after that.
 
 The Xcode project is generated from [`project.yml`](project.yml) with
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) and checked in, so you only
@@ -605,8 +704,10 @@ No computer to connect to? `swift run --package-path Packages/OpenScreensKit
 openscreens-demo-server` shows a drawn desktop on port 5900.
 
 To try a change against real servers, `scripts/compat-lab/lab.sh test` starts
-TigerVNC, x11vnc, wayvnc and TurboVNC in a container and runs a session against each.
-It needs Docker, and [its own page](scripts/compat-lab/README.md) says more.
+TigerVNC, x11vnc, wayvnc, TurboVNC and KDE's Desktop Sharing in a container
+and runs a session against each. `lab.sh speed` counts how often a change
+arrives from one that is far away. It needs Docker, and
+[its own page](scripts/compat-lab/README.md) says more.
 
 To see what a change does to the picture, `scripts/glass-bench/bench.sh`
 measures a session on the display itself: frames shown, refreshes late and
@@ -656,12 +757,92 @@ is measured.
   anonymous types) or only UltraVNC's MS-Logon cannot be signed in to, and
   neither can one that wants a user name and password sent unencrypted.
   Give it a VNC password, or tunnel through SSH.
-- Over Remote Desktop there is no sound yet, no second display and no
-  files, and the picture comes as Windows' bitmaps rather than video: fast
+- iPadOS keeps ⌘Tab, ⌘Space, ⌘Q, ⌘H, ⌘M, ⌥⌘D and the screenshots for
+  itself, whatever an app asks for.
+  [Use ⌥ as ⌘](#what-it-does) is the way around it.
+- Over Remote Desktop there is no second display, no camera and no printer,
+  files go through shared folders and not through the clipboard, and the
+  picture comes as Windows' bitmaps rather than video: fast
   on a local network, heavier than it could be on a slow one. A server
   that wants Remote Desktop licensing (a Remote Desktop Services host), a
   Remote Desktop Gateway or a Connection Broker's redirection cannot be
   reached yet, and signing in is with a password, not a smart card.
+
+## OpenScreens Pro
+
+This page used to say that OpenScreens is free, and stays free, and so did the
+notes of version 1.6.6. For the Mac app, the Linux app and the source nothing
+changes: they cost nothing and have no limit. For the iPhone and iPad app from
+the App Store that promise no longer holds in full, and this is where it is
+taken back. One thing has a limit in that app, and one purchase takes the
+limit away.
+
+The app itself is a free download. OpenScreens Pro is the one thing for sale
+in it, once: $14.99 in the United States, and what the App Store shows you
+elsewhere, with tax where there is one. It takes the daily limit off High
+Performance, and does nothing else. There is no subscription.
+
+| | Free | Pro |
+|---|:---:|:---:|
+| **High Performance**, on Macs with Apple silicon | 20 minutes a day | no limit |
+| Standard and Full Quality | ✓ | ✓ |
+| Windows PCs with their sound, Linux and any other VNC server | ✓ | ✓ |
+| Files, SSH tunnels, Tailscale, Picture in Picture, the trackpad and the rest | ✓ | ✓ |
+
+**Who does not need it.** Whoever uses the Mac app, the Linux app or an app
+built from the source: they have no limit and sell nothing. Whoever has a Mac
+with an Intel processor or with macOS 13 or earlier, which has no High
+Performance. And whoever gets by with 20 minutes a day: there is nothing else
+you are missing.
+
+**What counts** is High Performance that is on your screen or in the Picture
+in Picture window. Nothing else does, and nothing is saved up for another day.
+
+**When the minutes are used up**, the session connects again by itself in
+Standard, which takes a moment, and goes on where it was. The app says so
+five minutes and one minute before. The next day High Performance is back.
+Until then a session with a Mac is different in this:
+
+- **There is no sound.** A Mac sends its sound only in High Performance.
+- **The desktop is not made to fit.** You see it in the size it has on the
+  Mac, to zoom and to move around in: not in HDR, and not as two virtual
+  displays.
+- **The picture, the clipboard and files you send to the Mac are not
+  encrypted**, as [the table above](#how-a-session-is-protected) says. What
+  you type is. On a network you do not trust, reach the Mac over Tailscale or
+  through an SSH tunnel. Both encrypt all of it, and both are free here.
+- **There is no session of your own** on a Mac somebody else is using.
+  Standard would show you their screen, so such a session ends instead of
+  going on, and says so.
+
+**How it asks.** The page that sells Pro opens by itself twice at most, a week
+or more apart: after you have closed a session, on a day on which at least
+half of the minutes are used, and not if you have just said no. It never opens
+before a session or over one. Apart from that there is a line above your
+computers with what is left today, a button in the notice of the last minute,
+in the one that says that they are used up and where a session of your own has
+ended, an entry in the menu where the mode of a session is chosen, and one in
+Settings. A Mac's own settings say how many minutes there are.
+
+**Why it costs something.** The limit has no technical reason: High
+Performance costs this project nothing while you use it. It is there so that
+those who use it a lot pay for the work on OpenScreens, and what they pay goes
+to [the one who makes it](#who-makes-it). High Performance is not one person's
+work. It began with
+[rootshellVNC](https://github.com/kitknox/rootshell-vnc) by Kit Knox, who
+gave it away under the MIT License. HDR in it came from
+[MohammadAG](https://github.com/MohammadAG), the session of your own on a Mac
+in use from [zlangbert](https://github.com/zlangbert), and much of how it holds
+up on a bad network from [Kh05ifr4nD](https://github.com/Kh05ifr4nD) and
+[GuiNah](https://github.com/GuiNah). [The change log](CHANGELOG.md) says who
+made what.
+
+The App Store knows who bought it, and
+[the privacy policy](PRIVACY.md#if-you-buy-openscreens-pro) says who else is
+told, which is RevenueCat, and what. This page also used to say “no
+analytics”. The sales are counted now. How you use the app still goes to
+nobody. The code that sells it is here with the rest, in
+[`Pro`](Packages/OpenScreensKit/Sources/OpenScreensUI/Pro).
 
 ## Questions people ask
 
@@ -672,8 +853,9 @@ and iPad, and on Linux as a preview.
 
 **Will there be a version for Windows, Linux or Android?** Linux has a
 start: [a preview](Apps/Linux/README.md) that connects to Windows PCs over
-Remote Desktop, built from the same client code as the other apps. VNC and
-Macs are not in it yet. Windows and Android have nothing so far: the
+Remote Desktop, with their sound, the microphone and shared folders, built
+from the same client code as the other apps. VNC and Macs are not in it
+yet. Windows and Android have nothing so far: the
 interface is SwiftUI and the picture is decoded with Apple's video
 frameworks, so each would be another app. If you want one,
 [say which](https://github.com/burakgon/OpenScreens/issues/3): that is how
@@ -686,9 +868,18 @@ both as it happens. When the connection is slow or drops packets, Standard
 is the better choice: it runs over TCP, works through SSH tunnels and VPNs,
 and with **Thousands of Colours** sends about half as much.
 
-**Where is the iPhone app?** Not on the App Store yet. Until the TestFlight
-beta opens it can be [built from source](#building-from-source), which
-needs a Mac with Xcode and nothing else.
+**Where is the iPhone app?** On its way to the App Store, with version
+1.11.0. Not to those of France and mainland China for now, which ask for
+papers of their own. Everywhere it can also be
+[built from the source](#on-your-own-iphone-or-ipad), which takes a Mac with
+Xcode and an Apple Account.
+
+**Is it free?** On the Mac, on Linux and built from the source, all of it.
+In the iPhone and iPad app from the App Store, all of it but one thing:
+High Performance runs for 20 minutes a day there, and
+[OpenScreens Pro](#openscreens-pro), bought once for $14.99 in the United
+States, takes that limit away. What is published here under the GPL is yours to
+use, to change and to pass on, and that cannot be taken back.
 
 **I have an older version. How do I update?** From 1.3.0 on the Mac app
 does it itself: a new version is announced at the top of the library, and
@@ -705,11 +896,15 @@ and no server of this project's: a session goes from your device to your
 computer with nothing of ours in between. Besides the computers you connect
 to, the app talks to iCloud, to keep your library the same on your devices;
 to GitHub, for updates to the Mac app; and to Tailscale's API, if you give
-it a key for that. Each can be turned off. Passwords stay in your keychain.
+it a key for that. Each can be turned off. If you buy
+[OpenScreens Pro](#openscreens-pro) on an iPhone or iPad, that purchase is
+recorded with RevenueCat, which hears nothing of anybody who does not.
+Passwords stay in your keychain.
 [How a session is protected](#how-a-session-is-protected) says what is
 encrypted and what is not, [the security policy](SECURITY.md) says what an
-update has to pass, and since 1.2.0 the notes of a release say what was
-tried and what was not.
+update has to pass, [the privacy policy](PRIVACY.md) says what is kept on
+your device and what goes where, and since 1.2.0 the notes of a release say
+what was tried and what was not.
 
 ## Contributing
 
@@ -721,18 +916,21 @@ Bug reports, ideas and pull requests are welcome — see
 
 OpenScreens is made by [Burak Goncu](https://github.com/burakgon), with
 [the people who have sent it their work](https://github.com/burakgon/OpenScreens/graphs/contributors).
-It costs nothing and asks for no account. Two things help it along:
+It asks for no account, and on the Mac and on Linux it costs nothing. On
+iPhone and iPad, buying [OpenScreens Pro](#openscreens-pro) helps to pay for
+the work on it. Two things help it along as well:
 
-- **A star**, with the button at the top of this page. It is how a free
-  project gets found.
+- **A star**, with the button at the top of this page. It is how an
+  open-source project gets found.
 - **Following along** on [GitHub](https://github.com/burakgon),
   [X](https://x.com/bgnceo) or
   [LinkedIn](https://www.linkedin.com/in/burak-g%C3%B6nc%C3%BC-66a01086),
   where what comes next is said first.
 
-The app asks for the same, once it has been of use: a card at the foot of
-the library after a few sessions, at most twice, and a line in what is new
-after an update. It counts those sessions on the device and sends nothing.
+The Mac app asks for the same, once it has been of use: a card at the foot
+of the library after a few sessions, at most twice, and a line in what is
+new after an update. It counts those sessions on the device and sends
+nothing.
 
 ## Acknowledgements
 

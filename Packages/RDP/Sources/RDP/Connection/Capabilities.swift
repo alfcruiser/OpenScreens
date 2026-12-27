@@ -51,7 +51,9 @@ enum Capabilities {
                     server.inputFlags = try set.u16le()
                 case 0x0014:  // virtual channel
                     _ = try set.u32le()
-                    if set.remaining >= 4 { server.virtualChannelChunkSize = try set.u32le() }
+                    // The protocol has it between these two, and one chunk
+                    // has to fit the fields that say how long it is.
+                    if set.remaining >= 4 { server.virtualChannelChunkSize = min(max(1600, try set.u32le()), 16_256) }
                 case 0x001A:  // multifragment update
                     server.multifragmentMaxRequestSize = try set.u32le()
                 case 0x001B:  // large pointer
@@ -66,6 +68,12 @@ enum Capabilities {
             }
             return server
         }
+    }
+
+    /// The largest update the server is told it may send in parts: a whole
+    /// desktop as it is, and what goes around it.
+    static func largestUpdate(width: Int, height: Int) -> Int {
+        max(0x10000, width * height * 4 + 16384)
     }
 
     /// The client's capability sets, and how many there are.
@@ -200,7 +208,7 @@ enum Capabilities {
             w.u16le(1)
         }
         add(0x001A) { w in  // multifragment update: room for a whole screen
-            w.u32le(UInt32(max(0x10000, width * height * 4 + 16384)))
+            w.u32le(UInt32(largestUpdate(width: width, height: height)))
         }
         add(0x001B) { w in  // large pointer: 96 and 384 pixels square
             w.u16le(0x0003)

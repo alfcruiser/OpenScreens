@@ -11,22 +11,6 @@
         }
       }
     },
-    "%@   %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@   %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@   %2$@"
-          }
-        }
-      }
-    },
     "%@ %@" : {
       "comment" : "Two sentences, one after the other.",
       "localizations" : {
@@ -70,6 +54,27 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@“适合此显示器”适用于拥有可调整大小的独立桌面的服务器，例如TigerVNC。共享真实屏幕的服务器会保持该屏幕的大小。"
+          }
+        }
+      }
+    },
+    "%@ Nothing is saved until it can be opened." : {
+      "comment" : "What the system says went wrong with the file of the library, and what follows from it.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@在能够打开之前，不会保存任何内容。"
+          }
+        }
+      }
+    },
+    "%@ Tags" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 标签"
           }
         }
       }
@@ -345,6 +350,16 @@
         }
       }
     },
+    "%lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld"
+          }
+        }
+      }
+    },
     "%lld devices" : {
       "localizations" : {
         "zh-Hans" : {
@@ -375,12 +390,69 @@
         }
       }
     },
+    "%lld min a day" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天%lld分钟"
+          }
+        }
+      }
+    },
+    "%lld min of High Performance left today" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天还剩%lld分钟High Performance"
+          }
+        }
+      }
+    },
+    "%lld more" : {
+      "comment" : "How many transfers there are besides the ones listed above.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还有%lld项"
+          }
+        }
+      }
+    },
     "%lld of these are already in this folder." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "其中%lld个已在此文件夹中。"
+          }
+        }
+      }
+    },
+    "%lld of today's %lld free minutes left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of today's %2$lld free minutes left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的%2$lld分钟免费时长还剩%1$lld分钟"
+          }
+        }
+      }
+    },
+    "+%lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%lld"
           }
         }
       }
@@ -455,6 +527,26 @@
         }
       }
     },
+    "A change reconnects the session." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改后会重新连接会话。"
+          }
+        }
+      }
+    },
+    "A computer to try things on" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一台供你试用的电脑"
+          }
+        }
+      }
+    },
     "A desktop wide enough for every Mac window, even on a phone. Text is smaller and the picture takes more to send." : {
       "localizations" : {
         "zh-Hans" : {
@@ -485,22 +577,22 @@
         }
       }
     },
-    "A link asked to connect to %@:%lld, which is in your library. The settings and password saved for it are used." : {
+    "A link asked to connect to %@, which is in your library. The settings and password saved for it are used." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有链接请求连接到%1$@:%2$lld，它在你的资料库中。将使用为它保存的设置和密码。"
+            "value" : "有链接请求连接到%@，它在你的资料库中。将使用为它保存的设置和密码。"
           }
         }
       }
     },
-    "A link asked to connect to %@:%lld. Connect only to a computer you trust." : {
+    "A link asked to connect to %@. Connect only to a computer you trust." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有链接请求连接到%1$@:%2$lld。请只连接你信任的电脑。"
+            "value" : "有链接请求连接到%@。请只连接你信任的电脑。"
           }
         }
       }
@@ -531,6 +623,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法与这台电脑建立受保护的连接。%@"
+          }
+        }
+      }
+    },
+    "A session of your own on a Mac somebody else is using ends instead, because Standard would show their screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果是在他人正在使用的Mac上打开的你自己的会话，则会结束，因为Standard会显示对方的屏幕。"
           }
         }
       }
@@ -575,12 +677,22 @@
         }
       }
     },
-    "Acknowledgements" : {
+    "Access to %@" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "致谢"
+            "value" : "对%@的访问权限"
+          }
+        }
+      }
+    },
+    "Acknowledgements and Licenses" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "致谢与许可证"
           }
         }
       }
@@ -625,6 +737,16 @@
         }
       }
     },
+    "Add Folder…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加文件夹…"
+          }
+        }
+      }
+    },
     "Add Shortcut" : {
       "localizations" : {
         "zh-Hans" : {
@@ -635,12 +757,32 @@
         }
       }
     },
+    "Add Tag" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加标签"
+          }
+        }
+      }
+    },
     "Add a computer to the library" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "将电脑添加到资料库"
+          }
+        }
+      }
+    },
+    "Add a tag" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加标签"
           }
         }
       }
@@ -685,6 +827,16 @@
         }
       }
     },
+    "All" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部"
+          }
+        }
+      }
+    },
     "All Computers" : {
       "localizations" : {
         "zh-Hans" : {
@@ -701,6 +853,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "所有显示器"
+          }
+        }
+      }
+    },
+    "Allow the Microphone in Settings…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“设置”中允许使用麦克风…"
           }
         }
       }
@@ -761,6 +923,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搭载Apple芯片的Mac会以High Performance模式连接，支持声音，桌面大小也会随屏幕调整。"
+          }
+        }
+      }
+    },
+    "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit. It is free for %lld minutes a day." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搭载Apple芯片的Mac会以High Performance模式连接，支持声音，桌面大小也会随屏幕调整。每天可免费使用%lld分钟。"
           }
         }
       }
@@ -905,6 +1077,16 @@
         }
       }
     },
+    "Buy Once for %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次买断，%@"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "zh-Hans" : {
@@ -935,12 +1117,52 @@
         }
       }
     },
+    "Card Size" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卡片大小"
+          }
+        }
+      }
+    },
     "Carries the whole connection inside SSH. The computer needs Remote Login turned on. High Performance mode is not available through a tunnel, so the connection uses Standard." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "整个连接都通过SSH传输。这台电脑需要打开“远程登录”。通过隧道无法使用High Performance模式，因此连接会使用Standard模式。"
+          }
+        }
+      }
+    },
+    "Change Background" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更换背景"
+          }
+        }
+      }
+    },
+    "Changes to your library are not being saved" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对资料库的更改未能保存"
+          }
+        }
+      }
+    },
+    "Changing to %@…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在切换到%@…"
           }
         }
       }
@@ -1175,6 +1397,16 @@
         }
       }
     },
+    "Compact" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紧凑"
+          }
+        }
+      }
+    },
     "Computer" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1405,6 +1637,16 @@
         }
       }
     },
+    "Continue in Standard" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以Standard继续"
+          }
+        }
+      }
+    },
     "Contributors" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1465,12 +1707,42 @@
         }
       }
     },
+    "Copy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝"
+          }
+        }
+      }
+    },
     "Copy Address" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷贝地址"
+          }
+        }
+      }
+    },
+    "Copy Client Config" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝客户端配置"
+          }
+        }
+      }
+    },
+    "Copy Endpoint URL" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝端点 URL"
           }
         }
       }
@@ -1651,6 +1923,16 @@
         }
       }
     },
+    "Couldn’t Start Picture in Picture" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动画中画"
+          }
+        }
+      }
+    },
     "Create" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1681,6 +1963,16 @@
         }
       }
     },
+    "Cryptography, with Swift Atomics and Swift Collections. Apache License 2.0, © Apple Inc. and the project authors." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加密算法，以及Swift Atomics与Swift Collections。Apache许可证2.0，© Apple Inc.与各项目作者。"
+          }
+        }
+      }
+    },
     "Curtain Mode" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1701,12 +1993,12 @@
         }
       }
     },
-    "Curtain Mode hides the remote Mac's own display behind a lock screen while you work." : {
+    "Curtain Mode hides the remote Mac's own display behind a lock screen while you work. It needs Remote Management turned on in that Mac's Sharing settings: Screen Sharing alone does not offer it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你操作时，帐幕模式会用锁定屏幕遮住远程Mac自身的显示器。"
+            "value" : "在你操作时，帐幕模式会用锁定屏幕遮住远程Mac自身的显示器。它需要在那台Mac的“共享”设置中打开“远程管理”：仅打开“屏幕共享”无法使用。"
           }
         }
       }
@@ -1717,6 +2009,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自定义"
+          }
+        }
+      }
+    },
+    "Cut" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剪切"
           }
         }
       }
@@ -1815,6 +2117,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除…"
+          }
+        }
+      }
+    },
+    "Demo" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "演示"
+          }
+        }
+      }
+    },
+    "Demo Computer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "演示电脑"
           }
         }
       }
@@ -2045,6 +2367,16 @@
         }
       }
     },
+    "Drag a window by its title, scroll this text, draw in Sketch, right-click for a menu." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖移标题来移动窗口，滚动这段文字，在“涂鸦”中画画，右键点按以打开菜单。"
+          }
+        }
+      }
+    },
     "Drag computers here, or choose Move to Group from a computer's menu." : {
       "localizations" : {
         "zh-Hans" : {
@@ -2061,6 +2393,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖移以移动指针。轻点以点按。用两个手指滚动。"
+          }
+        }
+      }
+    },
+    "Draw something here" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这里画点什么"
           }
         }
       }
@@ -2135,6 +2477,16 @@
         }
       }
     },
+    "Enable Local MCP Server" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用本地 MCP 服务器"
+          }
+        }
+      }
+    },
     "Enclosing Folder" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2151,6 +2503,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已加密"
+          }
+        }
+      }
+    },
+    "Encryption of connections to computers with a certificate. Apache License 2.0, © The OpenSSL Project Authors, The BoringSSL Authors and others." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加密与使用证书的电脑之间的连接。Apache许可证2.0，© The OpenSSL Project Authors、The BoringSSL Authors及其他作者。"
           }
         }
       }
@@ -2215,12 +2577,12 @@
         }
       }
     },
-    "Erasing on all your devices removes every saved computer through iCloud, along with every saved password and SSH key. Erasing this device only removes the library, trusted servers, previews and preferences here, turns iCloud sync off on this device, and leaves your keychain alone. Neither can be undone." : {
+    "Erasing on all your devices removes every saved computer through iCloud, along with every saved password and SSH key. Erasing this device only removes the library, trusted servers, previews and preferences here, turns iCloud sync off on this device, and leaves your keychain alone. Both remove this device's automatic backups. Neither can be undone." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你的所有设备上抹掉会通过iCloud移除每台已保存的电脑，以及所有已保存的密码和SSH密钥。仅抹掉此设备会移除这里的资料库、受信任的服务器、预览和偏好设置，并关闭此设备上的iCloud同步，但不会改动你的钥匙串。两者都无法撤销。"
+            "value" : "在你的所有设备上抹掉会通过iCloud移除每台已保存的电脑，以及所有已保存的密码和SSH密钥。仅抹掉此设备会移除这里的资料库、受信任的服务器、预览和偏好设置，并关闭此设备上的iCloud同步，但不会改动你的钥匙串。两者都会移除此设备上的自动备份，并且都无法撤销。"
           }
         }
       }
@@ -2366,6 +2728,16 @@
         }
       }
     },
+    "Files, SSH, Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件、SSH、Tailscale"
+          }
+        }
+      }
+    },
     "Fill" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2416,6 +2788,16 @@
         }
       }
     },
+    "Fits your screen" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适合你的屏幕"
+          }
+        }
+      }
+    },
     "Folded" : {
       "comment" : "A folding phone, closed.",
       "localizations" : {
@@ -2423,6 +2805,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合上"
+          }
+        }
+      }
+    },
+    "Folders" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹"
           }
         }
       }
@@ -2533,6 +2925,16 @@
         }
       }
     },
+    "Free" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费"
+          }
+        }
+      }
+    },
     "Free and open source. A star is how other people find it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -2543,12 +2945,22 @@
         }
       }
     },
-    "Free and open-source remote desktop for Mac, iPhone and iPad." : {
+    "Free, and in Pro" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "适用于Mac、iPhone和iPad的免费开源远程桌面。"
+            "value" : "免费版和Pro都有"
+          }
+        }
+      }
+    },
+    "Free: High Performance for %lld minutes a day, on Macs with Apple silicon, and everything else without a limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费：搭载Apple芯片的Mac每天可使用High Performance %lld分钟，其他功能均无限制。"
           }
         }
       }
@@ -2622,6 +3034,16 @@
         }
       }
     },
+    "GNU General Public License, version 3 or later, © Burak Goncu and the OpenScreens contributors." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GNU通用公共许可证第3版或更高版本，© Burak Goncu与OpenScreens贡献者。"
+          }
+        }
+      }
+    },
     "General" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2672,6 +3094,16 @@
         }
       }
     },
+    "Global Tags" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全局标签"
+          }
+        }
+      }
+    },
     "Graphite" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2712,12 +3144,82 @@
         }
       }
     },
+    "Group Tags" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群组标签"
+          }
+        }
+      }
+    },
+    "Group Tags…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群组标签…"
+          }
+        }
+      }
+    },
+    "Group by Tag" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按标签分组"
+          }
+        }
+      }
+    },
+    "Group tags appear only inside %@. Turn off to make the tag global across groups." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群组标签仅在“%@”内显示。关闭后该标签将在所有群组间全局可用。"
+          }
+        }
+      }
+    },
+    "Group tags appear only inside this group and in its computers' tag menu, without cluttering other groups." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群组标签仅在此群组及其电脑的标签菜单中显示，不会干扰其他群组。"
+          }
+        }
+      }
+    },
     "Groups" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "群组"
+          }
+        }
+      }
+    },
+    "HDR" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR"
+          }
+        }
+      }
+    },
+    "HDR is off until you turn it on, in the Mac's settings under Picture." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR默认关闭，可在该Mac设置的“画面”中打开。"
           }
         }
       }
@@ -2749,6 +3251,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "硬件"
+          }
+        }
+      }
+    },
+    "Help and Support" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帮助与支持"
           }
         }
       }
@@ -2793,12 +3305,72 @@
         }
       }
     },
+    "High Performance is free for %lld min a day" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance每天可免费使用%lld分钟"
+          }
+        }
+      }
+    },
     "High Performance is not available through an SSH tunnel." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "通过SSH隧道无法使用High Performance。"
+          }
+        }
+      }
+    },
+    "High Performance is used up for today" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完"
+          }
+        }
+      }
+    },
+    "High Performance is used up.\nKeep it on without a limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance时长已用完。\n想用多久，就用多久。"
+          }
+        }
+      }
+    },
+    "High Performance without a daily limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用High Performance，不受每日时长限制。"
+          }
+        }
+      }
+    },
+    "High Performance,\nfor as long as you like" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance，\n想用多久，就用多久"
+          }
+        }
+      }
+    },
+    "High Performance, on Macs with Apple silicon: %lld minutes a day, and no limit with Pro" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance，适用于搭载Apple芯片的Mac：每天%lld分钟，使用Pro则无限制"
           }
         }
       }
@@ -2979,6 +3551,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它包含%@个密钥，但应只包含一个。"
+          }
+        }
+      }
+    },
+    "It was kept as “%@”, and a new one was started. An automatic backup can be restored in Settings, under Privacy." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原文件已保留为“%@”，并新建了一个资料库。你可以在“设置”的“隐私”中恢复自动备份。"
+          }
+        }
+      }
+    },
+    "It was kept, and a new one was started. An automatic backup can be restored in Settings, under Privacy & Backup." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原资料库已保留，并新建了一个资料库。你可以在“设置”的“隐私与备份”中恢复自动备份。"
           }
         }
       }
@@ -3317,6 +3909,16 @@
         }
       }
     },
+    "Left ⌥" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左侧⌥"
+          }
+        }
+      }
+    },
     "Let Go to Copy Here" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3337,12 +3939,42 @@
         }
       }
     },
+    "Linux and Raspberry Pi: turn on Remote Desktop or a VNC server." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linux和Raspberry Pi：打开“远程桌面”或VNC服务器。"
+          }
+        }
+      }
+    },
     "List" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "列表"
+          }
+        }
+      }
+    },
+    "Listening on http://127.0.0.1:%@/mcp" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在监听 http://127.0.0.1:%@/mcp"
+          }
+        }
+      }
+    },
+    "Listens on localhost (127.0.0.1) only so local tools can list, search, add and edit computers or open sessions. Passwords never leave OpenScreens, and requests are refused while the app is locked." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在本地回环地址（127.0.0.1）上监听，以便本地工具列出、搜索、添加和编辑电脑或打开会话。密码绝不会离开 OpenScreens，且在 App 锁定时会拒绝所有请求。"
           }
         }
       }
@@ -3383,6 +4015,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在加载…"
+          }
+        }
+      }
+    },
+    "Local MCP Server" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地 MCP 服务器"
           }
         }
       }
@@ -3527,6 +4169,36 @@
         }
       }
     },
+    "Mac: turn on Screen Sharing in System Settings › General › Sharing." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac：在“系统设置”>“通用”>“共享”中打开“屏幕共享”。"
+          }
+        }
+      }
+    },
+    "Macs with Apple silicon" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搭载Apple芯片的Mac"
+          }
+        }
+      }
+    },
+    "Macs with Apple silicon and macOS 14 or later, and not through an SSH tunnel. For other computers Pro adds nothing: they have everything without it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搭载Apple芯片并运行macOS 14或更高版本的Mac，且不能通过SSH隧道使用。对于其他电脑，Pro不会增加任何功能：没有Pro也能使用全部功能。"
+          }
+        }
+      }
+    },
     "Macs with Screen Sharing turned on, and other computers running a VNC server, appear here when they are on the same network." : {
       "localizations" : {
         "zh-Hans" : {
@@ -3623,6 +4295,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "锁定屏幕上的信息"
+          }
+        }
+      }
+    },
+    "Microphone Muted" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风已静音"
+          }
+        }
+      }
+    },
+    "Microphone On" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风已打开"
           }
         }
       }
@@ -3757,6 +4449,26 @@
         }
       }
     },
+    "Music" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音乐"
+          }
+        }
+      }
+    },
+    "Mute Microphone" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将麦克风静音"
+          }
+        }
+      }
+    },
     "My Shortcuts" : {
       "localizations" : {
         "zh-Hans" : {
@@ -3773,6 +4485,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "名称"
+          }
+        }
+      }
+    },
+    "Native Touch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原生触控"
           }
         }
       }
@@ -3807,12 +4529,12 @@
         }
       }
     },
-    "Networking and SSH transport. Apache License 2.0, © Apple Inc. and the SwiftNIO project authors." : {
+    "Networking, with SwiftNIO SSH, SwiftNIO SSL and SwiftNIO Transport Services. Apache License 2.0, © Apple Inc. and the SwiftNIO project authors." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "网络与SSH传输。Apache许可证2.0，© Apple Inc.与SwiftNIO项目作者。"
+            "value" : "网络，以及SwiftNIO SSH、SwiftNIO SSL与SwiftNIO Transport Services。Apache许可证2.0，© Apple Inc.与SwiftNIO项目作者。"
           }
         }
       }
@@ -3867,12 +4589,32 @@
         }
       }
     },
+    "New Tag…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建标签…"
+          }
+        }
+      }
+    },
     "New computers and quick connections start with these settings. Each computer keeps its own copy afterwards." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "新电脑和快速连接会使用这些设置。之后每台电脑都会保留自己的一份设置。"
+          }
+        }
+      }
+    },
+    "Next Session Tab" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一个会话标签页"
           }
         }
       }
@@ -3907,12 +4649,42 @@
         }
       }
     },
+    "No Limit with Pro…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用Pro解除限制…"
+          }
+        }
+      }
+    },
     "No ads, no account and nothing to pay. If it is useful to you, a star on GitHub is how other people find it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有广告，无需账户，也不用付费。如果它对你有用，在GitHub上点一颗星标，能让更多人发现它。"
+          }
+        }
+      }
+    },
+    "No ads, no tracking, and open source. Pro is what pays for the work on it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有广告，没有跟踪，并且开源。Pro的收入用于支持它的开发。"
+          }
+        }
+      }
+    },
+    "No computer at hand? This one is in the app." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手边没有电脑？这一台就在App里。"
           }
         }
       }
@@ -3957,6 +4729,16 @@
         }
       }
     },
+    "No limit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无限制"
+          }
+        }
+      }
+    },
     "No notes came with this version." : {
       "localizations" : {
         "zh-Hans" : {
@@ -3983,6 +4765,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未在%@上选择会话。"
+          }
+        }
+      }
+    },
+    "No subscription. For all your iPhones and iPads." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不是订阅。适用于你的所有iPhone和iPad。"
           }
         }
       }
@@ -4187,6 +4979,26 @@
         }
       }
     },
+    "On This Device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此设备上"
+          }
+        }
+      }
+    },
+    "On the Computer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在远程电脑上"
+          }
+        }
+      }
+    },
     "On the External Display" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4233,6 +5045,26 @@
         }
       }
     },
+    "Only High Performance on your screen counts, and in the Picture in Picture window." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有屏幕上和画中画窗口中的High Performance才会计时。"
+          }
+        }
+      }
+    },
+    "Only in %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在“%@”中"
+          }
+        }
+      }
+    },
     "Open" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4271,12 +5103,42 @@
         }
       }
     },
+    "Open New Sessions in Tabs" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在标签页中打开新会话"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开“设置”"
+          }
+        }
+      }
+    },
+    "Open source. A star is how other people find it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开源。星标能让更多人发现它。"
+          }
+        }
+      }
+    },
+    "Open-source remote desktop for Mac, iPhone and iPad." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于Mac、iPhone和iPad的开源远程桌面。"
           }
         }
       }
@@ -4361,6 +5223,26 @@
         }
       }
     },
+    "OpenScreens Pro" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens Pro"
+          }
+        }
+      }
+    },
+    "OpenScreens Pro, once: this app's own live video of your Mac's screen without a daily limit, on every iPhone and iPad you use with the same Apple Account. Later versions of the app are included." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次购买OpenScreens Pro：在你使用同一Apple账户的每台iPhone和iPad上，本App自有的Mac屏幕实时视频不再有每日时长限制。App的后续版本也包含在内。"
+          }
+        }
+      }
+    },
     "OpenScreens closes and opens again." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4401,6 +5283,46 @@
         }
       }
     },
+    "OpenScreens draws the demo computer itself. There is no mode to choose." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "演示电脑由OpenScreens自行绘制，无需选择模式。"
+          }
+        }
+      }
+    },
+    "OpenScreens draws this desktop itself, on this device. There is no other computer, and nothing you do here is sent anywhere." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个桌面由OpenScreens在此设备上自行绘制。这里没有另一台电脑，你在此处所做的一切都不会发送到任何地方。"
+          }
+        }
+      }
+    },
+    "OpenScreens for Mac is free and open source" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens Mac版免费且开源"
+          }
+        }
+      }
+    },
+    "OpenScreens for Mac is free and open source. A star on GitHub is how other people find it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens Mac版免费且开源。在GitHub上点一颗星标，能让更多人发现它。"
+          }
+        }
+      }
+    },
     "OpenScreens has not connected to %@ before. To be sure it is the right server, compare this fingerprint with the one the server reports for its %@ key." : {
       "localizations" : {
         "en" : {
@@ -4417,42 +5339,12 @@
         }
       }
     },
-    "OpenScreens is free and open source" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenScreens免费且开源"
-          }
-        }
-      }
-    },
-    "OpenScreens is free and open source. A star on GitHub is how other people find it." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenScreens免费且开源。在GitHub上点一颗星标，能让更多人发现它。"
-          }
-        }
-      }
-    },
     "OpenScreens is not allowed to use your local network, so it cannot reach computers on it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenScreens未获准使用你的本地网络，因此无法访问其中的电脑。"
-          }
-        }
-      }
-    },
-    "OpenScreens is released under the GNU General Public License, version 3 or later. It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenScreens依据GNU通用公共许可证第3版或更高版本发布。它是一个独立项目，与Apple Inc.或任何其他远程桌面厂商均无关联。"
           }
         }
       }
@@ -4627,6 +5519,26 @@
         }
       }
     },
+    "Part of OpenScreens. Nothing here leaves this device." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens的一部分。这里的一切都不会离开此设备。"
+          }
+        }
+      }
+    },
+    "Part of how a Mac's picture is decoded. MIT License, © Sean Barrett." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解码Mac画面的部分代码。MIT许可证，© Sean Barrett。"
+          }
+        }
+      }
+    },
     "Passphrase" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4707,6 +5619,16 @@
         }
       }
     },
+    "Picture in Picture is currently unavailable. Try again in a moment." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画中画暂时不可用。请稍后再试。"
+          }
+        }
+      }
+    },
     "Pink" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4727,6 +5649,16 @@
         }
       }
     },
+    "Play" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放"
+          }
+        }
+      }
+    },
     "Play Remote Sound" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4737,12 +5669,42 @@
         }
       }
     },
+    "Play Sound" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放声音"
+          }
+        }
+      }
+    },
     "Play Sound from the Remote Mac" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放远程Mac的声音"
+          }
+        }
+      }
+    },
+    "Play the tune in Music and start Picture in Picture. You can see and hear this desktop while you use another app." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“音乐”中播放曲子，然后启动画中画。使用其他App时，你仍能看到并听到这个桌面。"
+          }
+        }
+      }
+    },
+    "Play the tune in Music. It is heard here, as the sound of a remote computer is." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“音乐”中播放曲子。它会在这里播放，就像远程电脑的声音一样。"
           }
         }
       }
@@ -4827,6 +5789,16 @@
         }
       }
     },
+    "Previous Session Tab" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一个会话标签页"
+          }
+        }
+      }
+    },
     "Previous Space" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4863,6 +5835,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐私与备份"
+          }
+        }
+      }
+    },
+    "Privacy Policy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐私政策"
+          }
+        }
+      }
+    },
+    "Pro" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro"
+          }
+        }
+      }
+    },
+    "Pro: High Performance without a limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro：不限时长使用High Performance。"
+          }
+        }
+      }
+    },
+    "Programs on the computer hear it while they record, as in a call, and at no other time." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑上的程序只有在录音时（例如通话中）才能听到它，其他时候都不能。"
+          }
+        }
+      }
+    },
+    "Protocol" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "协议"
           }
         }
       }
@@ -4977,6 +5999,26 @@
         }
       }
     },
+    "Read & Write" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读与写"
+          }
+        }
+      }
+    },
+    "Read Only" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只读"
+          }
+        }
+      }
+    },
     "Ready to install." : {
       "localizations" : {
         "zh-Hans" : {
@@ -5017,6 +6059,16 @@
         }
       }
     },
+    "Reconnect" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新连接"
+          }
+        }
+      }
+    },
     "Reconnect Automatically" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5033,6 +6085,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在重新连接…"
+          }
+        }
+      }
+    },
+    "Record" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音"
+          }
+        }
+      }
+    },
+    "Record a few seconds and play them back. They are kept in memory only, until the session ends." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录几秒钟，然后播放出来。录音只保存在内存中，会话结束后即消失。"
+          }
+        }
+      }
+    },
+    "Recorder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音机"
           }
         }
       }
@@ -5063,6 +6145,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即刷新"
+          }
+        }
+      }
+    },
+    "Regular" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标准"
           }
         }
       }
@@ -5177,12 +6269,32 @@
         }
       }
     },
+    "Remove" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除"
+          }
+        }
+      }
+    },
     "Remove Saved Credentials" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除已保存的凭证"
+          }
+        }
+      }
+    },
+    "Remove Tag from Group" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从群组中移除标签"
           }
         }
       }
@@ -5267,6 +6379,16 @@
         }
       }
     },
+    "Request 10-bit HDR video from the Mac. Changing this reconnects the session." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向 Mac 请求 10 位 HDR 视频。更改此设置将重新连接会话。"
+          }
+        }
+      }
+    },
     "Require Biometrics to Open" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5327,6 +6449,16 @@
         }
       }
     },
+    "Requires macOS 27.3 or later and a single display." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 macOS 27.3 或更高版本，且仅支持单个显示器。"
+          }
+        }
+      }
+    },
     "Reset Zoom" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5343,6 +6475,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复默认"
+          }
+        }
+      }
+    },
+    "Restore Purchases" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复购买"
           }
         }
       }
@@ -5397,6 +6539,16 @@
         }
       }
     },
+    "Right ⌥" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "右侧⌥"
+          }
+        }
+      }
+    },
     "Run" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5423,6 +6575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在以Standard模式运行"
+          }
+        }
+      }
+    },
+    "SQL, Backup, Print" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQL, Backup, Print"
           }
         }
       }
@@ -5693,6 +6855,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "安全性"
+          }
+        }
+      }
+    },
+    "Select All" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全选"
           }
         }
       }
@@ -6027,6 +7199,26 @@
         }
       }
     },
+    "Shows the license" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示许可证"
+          }
+        }
+      }
+    },
+    "Shows what OpenScreens Pro is" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示OpenScreens Pro的介绍"
+          }
+        }
+      }
+    },
     "Sign In" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6073,6 +7265,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "大小"
+          }
+        }
+      }
+    },
+    "Sketch" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "涂鸦"
           }
         }
       }
@@ -6157,6 +7359,16 @@
         }
       }
     },
+    "Sound is off in Connection Settings" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在“连接设置”中关闭声音"
+          }
+        }
+      }
+    },
     "Sound needs High Performance mode with the desktop sized to fit. The Mac's own speakers are then silent until the session ends, even with its sound off here: to keep the sound on the Mac, choose Remote Display. Syncing adds a little delay and is best for watching video." : {
       "localizations" : {
         "zh-Hans" : {
@@ -6213,6 +7425,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Standard"
+          }
+        }
+      }
+    },
+    "Standard, unlimited" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard，不限时长"
           }
         }
       }
@@ -6297,22 +7519,22 @@
         }
       }
     },
+    "Stop Sharing %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止共享%@"
+          }
+        }
+      }
+    },
     "Stopped" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "已停止"
-          }
-        }
-      }
-    },
-    "SwiftNIO and SwiftNIO SSH" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SwiftNIO和SwiftNIO SSH"
           }
         }
       }
@@ -6363,6 +7585,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tab"
+          }
+        }
+      }
+    },
+    "Tag" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签"
           }
         }
       }
@@ -6553,6 +7785,16 @@
         }
       }
     },
+    "Tap to click. Tap with two fingers for a menu, and drag with two to scroll this text." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点以点按。用两个手指轻点可打开菜单，用两个手指拖移可滚动这段文字。"
+          }
+        }
+      }
+    },
     "Task Manager" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6589,6 +7831,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "终端"
+          }
+        }
+      }
+    },
+    "Terms of Use" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用条款"
           }
         }
       }
@@ -6649,6 +7901,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "该文件不是OpenScreens资料库备份。"
+          }
+        }
+      }
+    },
+    "That was High Performance.\nKeep it on without a limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刚才就是High Performance。\n想用多久，就用多久。"
+          }
+        }
+      }
+    },
+    "The App Store cannot be reached right now." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前无法连接App Store。"
+          }
+        }
+      }
+    },
+    "The App Store did not say what OpenScreens Pro costs here. Try again in a moment." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Store没有提供OpenScreens Pro在你所在地区的价格。请稍后再试。"
+          }
+        }
+      }
+    },
+    "The App Store has no purchase of OpenScreens Pro for this Apple Account." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Store中没有此Apple账户购买OpenScreens Pro的记录。"
+          }
+        }
+      }
+    },
+    "The Mac's sound and a desktop that fits this screen are back tomorrow, or now with Pro." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac的声音和适合此屏幕的桌面明天就会恢复，使用Pro则可立即恢复。"
           }
         }
       }
@@ -6923,6 +8225,16 @@
         }
       }
     },
+    "The computer did not accept this folder. Its settings may not allow any." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑没有接受此文件夹。它的设置可能不允许任何文件夹。"
+          }
+        }
+      }
+    },
     "The computer did not answer. Check that it is awake and reachable from this network." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7163,6 +8475,16 @@
         }
       }
     },
+    "The last automatic backup could not be written. %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法写入最近一次自动备份。%@"
+          }
+        }
+      }
+    },
     "The last check did not go through" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7241,6 +8563,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "受信任的屏幕共享服务器列表"
+          }
+        }
+      }
+    },
+    "The microphone could not be used. OpenScreens may not be allowed to, or there is none." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法使用麦克风。可能未允许OpenScreens使用，或者没有麦克风。"
           }
         }
       }
@@ -7465,6 +8797,16 @@
         }
       }
     },
+    "The session connects again by itself and goes on in Standard, without a limit. The Mac's desktop then keeps its own size instead of fitting this screen. There is no sound and no HDR, and the picture, the clipboard and files you send are not encrypted, unless you reach the Mac through Tailscale. The next day you have %lld minutes again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话会自动重新连接，并以Standard继续，没有时长限制。此时Mac的桌面保持自己的大小，而不是适合此屏幕。没有声音，也没有HDR，而且除非你通过Tailscale连接Mac，画面、剪贴板和你发送的文件不会加密。第二天又有%lld分钟。"
+          }
+        }
+      }
+    },
     "The session ended because it was idle for too long." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7521,6 +8863,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "会话已在这台电脑上被注销。"
+          }
+        }
+      }
+    },
+    "The source of OpenScreens is released under the GNU General Public License, version 3 or later. OpenScreens is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens的源代码依据GNU通用公共许可证第3版或更高版本发布。OpenScreens是一个独立项目，与Apple Inc.或任何其他远程桌面厂商均无关联。"
           }
         }
       }
@@ -7585,6 +8937,16 @@
         }
       }
     },
+    "The video preview didn’t become ready. Try again once the desktop is visible." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频预览尚未就绪。请在桌面出现后重试。"
+          }
+        }
+      }
+    },
     "The wake signal could not be sent: %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7611,6 +8973,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缺少“BEGIN OPENSSH PRIVATE KEY”这一行。"
+          }
+        }
+      }
+    },
+    "Then add the computer to the library in OpenScreens." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "然后在OpenScreens中将这台电脑添加到资料库。"
+          }
+        }
+      }
+    },
+    "Then this session ends, because Standard would show the screen of whoever is using this Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用完后，此会话会结束，因为Standard会显示正在使用这台Mac的人的屏幕。"
+          }
+        }
+      }
+    },
+    "Then this session goes on in Standard: no sound, and the Mac's own desktop size." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用完后，此会话会以Standard继续：没有声音，桌面为Mac自己的大小。"
+          }
+        }
+      }
+    },
+    "Then this session goes on in Standard: no sound, the Mac's own desktop size, and picture, clipboard and files not encrypted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用完后，此会话会以Standard继续：没有声音，桌面为Mac自己的大小，画面、剪贴板和文件不加密。"
+          }
+        }
+      }
+    },
+    "There is High Performance again. Choose it to go back to it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance又可以使用了。选择它即可切换回去。"
+          }
+        }
+      }
+    },
+    "There is High Performance again. Choosing it asks whoever is at the Mac once more to share their screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance又可以使用了。选择它时，会再次请求正在使用这台Mac的人共享屏幕。"
           }
         }
       }
@@ -7715,6 +9137,26 @@
         }
       }
     },
+    "This device keeps ⌘Tab, ⌘Space, ⌘Q and ⌘H for itself. With ⌥ as ⌘, press ⌥ in place of ⌘ to send them to the remote computer." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备会为自己保留⌘Tab、⌘Space、⌘Q和⌘H。将⌥用作⌘后，用⌥代替⌘按下这些快捷键，即可发送到远程电脑。"
+          }
+        }
+      }
+    },
+    "This folder could not be opened. It may have been moved or deleted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开此文件夹。它可能已被移动或删除。"
+          }
+        }
+      }
+    },
     "This iPad" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7785,6 +9227,46 @@
         }
       }
     },
+    "You have High Performance again: try again, and log in as yourself." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在又可以使用High Performance了：请重试，并以你自己的身份登录。"
+          }
+        }
+      }
+    },
+    "This session goes on in Standard: no sound, and the Mac's own desktop size. There is more tomorrow." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话以Standard继续：没有声音，桌面为Mac自己的大小。明天可以再次使用。"
+          }
+        }
+      }
+    },
+    "This session goes on in Standard: no sound, the Mac's own desktop size, and picture, clipboard and files not encrypted. There is more tomorrow." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话以Standard继续：没有声音，桌面为Mac自己的大小，画面、剪贴板和文件不加密。明天可以再次使用。"
+          }
+        }
+      }
+    },
+    "This takes a moment." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请稍候片刻。"
+          }
+        }
+      }
+    },
     "This update fixes something important." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7811,6 +9293,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "三指轻扫"
+          }
+        }
+      }
+    },
+    "To be heard here, turn on “Use This Device's Microphone” in Connection Settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若要在这里录下你的声音，请在“连接设置”中打开“使用此设备的麦克风”。"
+          }
+        }
+      }
+    },
+    "Today's %lld minutes are used up" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的%lld分钟已用完"
+          }
+        }
+      }
+    },
+    "Today's High Performance is used up" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完"
+          }
+        }
+      }
+    },
+    "Today's High Performance is used up, and only High Performance has a session of your own on a Mac somebody else is using. If you connect today, you will see their screen. There is more tomorrow, and no limit with OpenScreens Pro." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完。在他人正在使用的Mac上，只有High Performance能为你提供自己的会话。如果你今天连接，看到的将是对方的屏幕。明天可以再次使用；有了OpenScreens Pro则不受限制。"
+          }
+        }
+      }
+    },
+    "Today's High Performance is used up. There is more tomorrow, and no limit with OpenScreens Pro." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完。明天可以再次使用；有了OpenScreens Pro则不受限制。"
           }
         }
       }
@@ -7861,6 +9393,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "触摸模式"
+          }
+        }
+      }
+    },
+    "Touch and hold, then drag, to move a window by its title or to draw in Sketch." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住后再拖移，可通过标题移动窗口，或在“涂鸦”中画画。"
           }
         }
       }
@@ -7975,6 +9517,16 @@
         }
       }
     },
+    "Try the Demo Computer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "试用演示电脑"
+          }
+        }
+      }
+    },
     "Turn Off Curtain Mode" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8031,6 +9583,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开帐幕模式…"
+          }
+        }
+      }
+    },
+    "Turn on the microphone in Connection Settings and record yourself in Recorder." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“连接设置”中打开麦克风，然后在“录音机”中录下自己的声音。"
           }
         }
       }
@@ -8233,12 +9795,42 @@
         }
       }
     },
+    "Unmute Microphone" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消麦克风静音"
+          }
+        }
+      }
+    },
+    "Untagged" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无标签"
+          }
+        }
+      }
+    },
     "Up Arrow" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "上箭头"
+          }
+        }
+      }
+    },
+    "Up to 60 fps" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高60 fps"
           }
         }
       }
@@ -8273,6 +9865,16 @@
         }
       }
     },
+    "Updates of the Mac app. MIT License, © Andy Matuschak and others." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac App的更新。MIT许可证，© Andy Matuschak等人。"
+          }
+        }
+      }
+    },
     "Upload" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8293,6 +9895,26 @@
         }
       }
     },
+    "Use This Device's Microphone" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用此设备的麦克风"
+          }
+        }
+      }
+    },
+    "Use native touch when available" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用时使用原生触控"
+          }
+        }
+      }
+    },
     "Use the Suggested Answers" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8309,6 +9931,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将⌘用作Control"
+          }
+        }
+      }
+    },
+    "Use ⌥ as ⌘" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将⌥用作⌘"
           }
         }
       }
@@ -8399,6 +10031,16 @@
         }
       }
     },
+    "Video" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频"
+          }
+        }
+      }
+    },
     "View Options" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8469,6 +10111,16 @@
         }
       }
     },
+    "Waiting for approval. Pro comes on by itself once the purchase is approved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待批准。购买获批后，Pro会自动启用。"
+          }
+        }
+      }
+    },
     "Waiting for sign in" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8529,6 +10181,16 @@
         }
       }
     },
+    "Welcome" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎"
+          }
+        }
+      }
+    },
     "Welcome to OpenScreens" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8545,6 +10207,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手机以这种方式握持时要更改的设置；设为“保持原设置”的项目沿用上方的设置。建议设置为：合上时使用触摸和适合屏幕的桌面，半开时显示触控板面板，展开时使用触控板和更多空间。"
+          }
+        }
+      }
+    },
+    "What do I buy?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我买到的是什么？"
+          }
+        }
+      }
+    },
+    "What happens after %lld minutes?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分钟之后会怎样？"
+          }
+        }
+      }
+    },
+    "What to try" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以试试"
+          }
+        }
+      }
+    },
+    "What you buy is a licence to use it, under the [Apple Media Services Terms](https://www.apple.com/legal/internet-services/itunes/). The purchase is recorded with RevenueCat, which keeps count of sales for the developer. The privacy policy says what is in the record." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你购买的是它的使用许可，适用[Apple媒体服务条款](https://www.apple.com/legal/internet-services/itunes/)。购买会记录在RevenueCat，它为开发者统计销售情况。隐私政策说明了记录中包含哪些内容。"
           }
         }
       }
@@ -8599,6 +10301,26 @@
         }
       }
     },
+    "Which computers does it work with?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它适用于哪些电脑？"
+          }
+        }
+      }
+    },
+    "While you are connected, the computer has these folders as drives. Windows shows them under This PC. The list stays on this device." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接期间，这台电脑会将这些文件夹作为驱动器使用。Windows将它们显示在“此电脑”下。此列表只保存在此设备上。"
+          }
+        }
+      }
+    },
     "Window Contents While Dragging" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8639,6 +10361,16 @@
         }
       }
     },
+    "Windows and Linux" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows和Linux"
+          }
+        }
+      }
+    },
     "Windows did not let this account sign in from here. It may be turned off, have expired, or be limited to certain hours or computers." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8655,6 +10387,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windows会获得此屏幕的每一个像素，并相应地把所有内容画得更大，让文字清晰锐利。需要传送的数据更多。"
+          }
+        }
+      }
+    },
+    "Windows: turn on Remote Desktop in Settings › System." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows：在“设置”>“系统”中打开“远程桌面”。"
+          }
+        }
+      }
+    },
+    "With system shortcuts on, combinations such as ⌘F and ⌘N go to the remote Mac, and not to the menus of this app." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“发送系统快捷键”后，⌘F和⌘N等组合键会发送到远程Mac，而不是此App的菜单。"
           }
         }
       }
@@ -8679,6 +10431,16 @@
         }
       }
     },
+    "Without OpenScreens Pro it runs for %lld minutes a day." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有OpenScreens Pro时，每天可使用%lld分钟。"
+          }
+        }
+      }
+    },
     "Without this list OpenScreens cannot tell whether a server's key has changed, so it will not connect over SSH. A new list starts empty: you are shown each server's key again the next time you connect, and should check it as you did the first time. The old list is kept as a file beside the new one." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8695,6 +10457,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有此列表，OpenScreens就无法判断这些电脑是否更改了证书或密钥，因此不会连接到它们。新列表一开始是空的，旧列表会作为文件保留在它旁边。"
+          }
+        }
+      }
+    },
+    "Write in Notes. Copy text here and paste it in another app, or the other way round." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“笔记”中书写。在这里拷贝文字，粘贴到其他App，反过来也可以。"
+          }
+        }
+      }
+    },
+    "Write something here" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这里写点什么"
           }
         }
       }
@@ -8759,6 +10541,26 @@
         }
       }
     },
+    "You have OpenScreens Pro. Thank you!" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已拥有OpenScreens Pro。谢谢！"
+          }
+        }
+      }
+    },
+    "You have it. Thank you!" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已拥有。谢谢！"
+          }
+        }
+      }
+    },
     "You logged out of %@, or your session there ended." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8805,6 +10607,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法从钥匙串读取你的密钥。%@"
+          }
+        }
+      }
+    },
+    "Your library could not be opened" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开你的资料库"
+          }
+        }
+      }
+    },
+    "Your library could not be read" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取你的资料库"
+          }
+        }
+      }
+    },
+    "Your own computer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己的电脑"
+          }
+        }
+      }
+    },
+    "You can open your session on that Mac again tomorrow, or now with Pro. Standard would show you the screen of whoever is using it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你可以在明天重新打开那台Mac上的会话，使用Pro则现在就可以。Standard会显示正在使用那台Mac的人的屏幕。"
           }
         }
       }
@@ -8982,6 +10824,24 @@
         }
       }
     },
+    "demo.notes" : {
+      "comment" : "A program to write in, on the demo computer.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Notes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "笔记"
+          }
+        }
+      }
+    },
     "iCloud" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9098,6 +10958,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@:%2$@”不是有效的目标。"
+          }
+        }
+      }
+    },
+    "“%@” could not be added: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” could not be added: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加“%1$@”：%2$@"
           }
         }
       }

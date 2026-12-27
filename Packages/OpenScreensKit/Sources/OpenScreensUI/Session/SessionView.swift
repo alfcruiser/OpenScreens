@@ -6,10 +6,13 @@ import SwiftUI
 public struct SessionView: View {
     @Environment(AppModel.self) private var model
     private let session: RemoteSession
+    private let onPro: (() -> Void)?
     private let onClose: () -> Void
 
-    public init(session: RemoteSession, onClose: @escaping () -> Void) {
+    /// - Parameter onPro: Leads to OpenScreens Pro, in an app that sells it.
+    public init(session: RemoteSession, onPro: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.session = session
+        self.onPro = onPro
         self.onClose = onClose
     }
 
@@ -51,7 +54,7 @@ public struct SessionView: View {
                     .allowsHitTesting(false)
             }
 
-            SessionStatusOverlay(session: session, onClose: onClose)
+            SessionStatusOverlay(session: session, onPro: onPro, onClose: onClose)
                 #if os(iOS)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Set down like a laptop, the half under the fold is the
@@ -66,10 +69,7 @@ public struct SessionView: View {
         }
         .animation(.smooth(duration: 0.28), value: session.phase)
         .task(id: session.id) {
-            // Give the canvas one layout pass first, so a desktop that follows
-            // the window is created at the right size from the start.
-            try? await Task.sleep(for: .milliseconds(80))
-            session.startIfNeverStarted()
+            await session.startWhenCanvasIsReady()
         }
         .onChange(of: session.phase) { _, phase in
             if phase == .ended {
@@ -99,6 +99,9 @@ struct StatisticsOverlay: View {
                 }
                 if let delay = statistics.queueDelayMilliseconds, statistics.quality == .highPerformance {
                     row("Delay", "\(Int(delay.rounded())) ms")
+                }
+                if let range = statistics.dynamicRange {
+                    row("Video", range)
                 }
                 if let hardware = statistics.usesHardwareDecoder {
                     // Software means this device cannot decode the stream

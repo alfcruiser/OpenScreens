@@ -229,6 +229,8 @@ public final class RemoteCanvasView: NSView {
 
         let primary = engine.videoBandRenderer
         let secondary = engine.secondaryVideoBandRenderer
+        primary.presentationWindow = window
+        secondary.presentationWindow = window
         primary.containerLayer.isHidden = !isVideo
         secondary.containerLayer.isHidden = !isVideo || frames.count < 2
         if isVideo, pictureSize.width > 0, pictureSize.height > 0 {
@@ -539,11 +541,13 @@ public final class RemoteCanvasView: NSView {
 
     /// Menu shortcuts reach the first responder before the menu bar. Taking
     /// them here is what lets ⌘Q, ⌘W, ⌘H and friends act on the remote
-    /// computer instead of on OpenScreens.
+    /// computer instead of on OpenScreens. The ones with ⌃⌥⌘ are left to the
+    /// menus: they are the app's own, for the session it shows.
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self,
               session.canSendInput,
-              event.type == .keyDown else {
+              event.type == .keyDown,
+              !event.modifierFlags.isSuperset(of: [.control, .option, .command]) else {
             return super.performKeyEquivalent(with: event)
         }
         if session.settings.captureSystemShortcuts, pointerIsInside {
@@ -582,9 +586,13 @@ public final class RemoteCanvasView: NSView {
     }
 
     private var pointerIsInside: Bool {
+        if let pointerIsInsideForTesting { return pointerIsInsideForTesting }
         guard let window else { return false }
         return bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
+
+    /// Where the pointer is taken to be, whatever the mouse is doing.
+    var pointerIsInsideForTesting: Bool?
 
     /// Whether ⌘Tab, ⌘Space and the other shortcuts the Mac keeps for itself
     /// should come to this view, to be sent on: when the settings say so, the
@@ -643,7 +651,9 @@ public final class RemoteCanvasView: NSView {
     }
 
     public override func flagsChanged(with event: NSEvent) {
-        guard session.canSendInput else { return }
+        // Taken in whether or not the session takes input. A modifier let go
+        // of while the connection is being made again would otherwise count
+        // as held after it, and its next press as the release.
         if event.keyCode == 57 {
             session.hardwareCapsLock(isOn: event.modifierFlags.contains(.capsLock))
             return
@@ -660,6 +670,11 @@ public final class RemoteCanvasView: NSView {
         // key of its kind is still down, which tells a press from a release.
         if event.modifierFlags.contains(flag), !pressedModifiers.contains(key) {
             pressedModifiers.insert(key)
+            if key.modifier == .command {
+                // From here on AppKit does not say when a key comes up, so
+                // whatever is down is let go of now rather than left down.
+                session.releaseHardwareKeys(includingModifiers: false)
+            }
             session.hardwareModifier(key, down: true)
         } else if pressedModifiers.remove(key) != nil {
             session.hardwareModifier(key, down: false)

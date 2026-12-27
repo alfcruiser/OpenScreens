@@ -254,6 +254,14 @@ and each mode:
 
 A display is HiDPI when its pixel size is exactly twice its point size.
 
+With the HDR bit set in the mode of a single display, the Mac makes an HDR
+display and says so in the next message 1 of its media negotiation: bit 1
+of the flags that come with the first video port. To a viewer whose offer
+asks for them it then sends ten bits a colour in PQ, with the white of its
+desktop at 100 nits. This comes from
+[#46](https://github.com/burakgon/OpenScreens/pull/46), whose author tried it
+with one Mac. Two HDR displays were not tried.
+
 The two mode indexes are easy to take for a position, and with one display
 it makes no difference, since both are zero either way. With two it does:
 the server checks each index against the mode count, and when one is out
@@ -332,6 +340,28 @@ encrypted with the session's key, 74 and 138 bytes from its start. That is
 what `screensharingd` reads from it; the form itself was not seen on the
 wire. The server logs the user in without them, so it was not needed and
 was not tried.
+
+## Direct touch (macOS 27.3 and later)
+
+macOS 27.3 advertises client command `0x26` (`RFBSendHIDReport`) in the
+`ServerInit` capability bitmap. Unlike ordinary RFB messages, its framing
+fields are little-endian:
+
+```
+26 00                     type and padding
+<size: u16 LE>            report length + 16
+01 00                     version (1)
+<8 zero bytes>            reserved
+<displayID: u32 LE>       target display identifier
+<reportLength: u16 LE>    58 for digitizer report 9
+<report>                  UniversalHID digitizer report 9 (58 bytes)
+```
+
+Report 9 carries up to five contacts (`[9, count, 5]` followed by five
+5-byte contact slots with normalized 16-bit little-endian coordinates and a
+trailing cancellation bitmap). Wire layout was cross-checked against
+Marionette's protocol notes and verified against macOS 27.3 on a physical
+iPhone Duo in #41.
 
 ## What this means for a viewer
 

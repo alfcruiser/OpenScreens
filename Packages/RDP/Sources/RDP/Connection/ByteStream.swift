@@ -15,6 +15,18 @@ public protocol RDPByteStream: Sendable {
     func close() async
 }
 
+extension Data {
+    /// Adds what has just arrived to what is still to be read.
+    ///
+    /// Taking bytes off the front of a `Data` only moves where it begins. They
+    /// stay in memory before it, and a session would keep all it had ever
+    /// received. They are dropped once there are more of them than are left.
+    package mutating func append(arrived bytes: some Sequence<UInt8>) {
+        if startIndex > count { self = Data(self) }
+        append(contentsOf: bytes)
+    }
+}
+
 /// TLS over another byte stream.
 ///
 /// RDP starts TLS in the middle of a connection, after a first exchange in
@@ -43,11 +55,11 @@ actor TLSStream: RDPByteStream {
     }
 
     private let lower: any RDPByteStream
-    private let channel = NIOAsyncTestingChannel()
+    let channel = NIOAsyncTestingChannel()
     private let events = TLSEventRecorder()
     private let context: NIOSSLContext
     private let serverName: String?
-    private var plaintext = Data()
+    private(set) var plaintext = Data()
     private var lastSend: Task<Void, any Error>?
     private var isClosed = false
     /// TLS state is touched by one operation at a time, so what it writes
@@ -161,7 +173,7 @@ actor TLSStream: RDPByteStream {
         }
         try check()
         while let decrypted = try await channel.readInbound(as: ByteBuffer.self) {
-            plaintext.append(contentsOf: decrypted.readableBytesView)
+            plaintext.append(arrived: decrypted.readableBytesView)
         }
         try await drainOutbound()
     }
@@ -219,24 +231,29 @@ actor TLSStream: RDPByteStream {
         guard !isClosed else { return }
         isClosed = true
         await lock()
-        // close_notify, if it can still be sent. TLS would then wait for the
-        // server's own, on a timer this channel never runs: the stream below
-        // is closed instead, which is the end of the connection either way.
+        // close_notify, if it can still be sent. TLS that has failed has
+        // nothing more to say.
         let channel = self.channel
         try? await channel.testingEventLoop.executeInContext {
             channel.close(promise: nil)
         }
-        try? await drainOutbound()
+        if events.error == nil { try? await drainOutbound() }
+        // TLS now waits for the server's own, for five seconds by a clock that
+        // only this moves, and is kept in memory until then. The stream below
+        // is closed instead, which is the end of the connection either way.
+        await channel.testingEventLoop.advanceTime(by: .seconds(10))
         unlock()
         if let lastSend {
             // A short while for what is queued, and no longer: a server that
-            // has stopped reading must not hold the close up.
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { _ = try? await lastSend.value }
-                group.addTask { try? await Task.sleep(for: .milliseconds(300)) }
-                await group.next()
-                group.cancelAll()
+            // has stopped reading must not hold the close up. What is stuck
+            // on its way down the stream is only let go by closing that.
+            let lower = self.lower
+            let limit = Task {
+                try await Task.sleep(for: .milliseconds(300))
+                await lower.close()
             }
+            _ = try? await lastSend.value
+            limit.cancel()
         }
         await lower.close()
     }

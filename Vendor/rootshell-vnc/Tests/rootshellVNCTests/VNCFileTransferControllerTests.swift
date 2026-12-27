@@ -121,6 +121,23 @@ final class VNCFileTransferControllerTests: XCTestCase {
         XCTAssertTrue(controller.transfers.first?.isActive == true)
     }
 
+    /// What the session comes back to may take no files. An upload that waits
+    /// for it then has nowhere to go either.
+    func testAParkedUploadEndsWhenWhatCameBackTakesNoFiles() throws {
+        let session = VNCSession()
+        let controller = session.fileTransfers
+        controller.updateSupport(upload: true, download: false)
+        let file = try temporaryFile(named: "report.txt", bytes: 4096)
+        controller.startUploadForTesting([file], destination: "/Users/x/Desktop")
+        session.simulateReconnectingForTesting()
+        controller.transportDidEnd()
+
+        controller.updateSupport(upload: false, download: false)
+
+        XCTAssertEqual(controller.transfers.first?.state, .failed("The connection closed."))
+        XCTAssertFalse(controller.hasActiveTransfers)
+    }
+
     /// With no reconnect coming, an upload has nowhere to go and must say so
     /// rather than hang.
     func testUploadFailsWhenNoReconnectIsComing() throws {
@@ -300,6 +317,38 @@ final class VNCFileTransferControllerTests: XCTestCase {
         XCTAssertNotNil(finished.error)
     }
 
+    /// A download is kept under another name when there is one like it, and
+    /// a link must not lead into that other one by the name it arrived with.
+    func testWriterKeepsLinksInsideAFolderKeptUnderAnotherName() async throws {
+        let events = WriterEvents()
+        let writer = DownloadWriter(folder: try temporaryFolder()) { events.append($0) }
+        writer.addSession(1)
+        feed(writer, [
+            .item(session: 1, .init(kind: .folder, name: "top", level: 0)),
+            .item(session: 1, .init(kind: .folder, name: "sub", level: 1)),
+            .item(session: 1, .init(kind: .symbolicLink, name: "back", level: 2, symbolicLinkTarget: "../../top/secret")),
+            .item(session: 1, .init(kind: .symbolicLink, name: "self", level: 1, symbolicLinkTarget: "../top")),
+            .end(session: 1, status: 0),
+        ])
+        let finished = try await events.finished()
+        let arrived = try XCTUnwrap(finished.url)
+
+        // Kept as "top 2", beside a "top" that is no part of the download.
+        let manager = FileManager.default
+        let downloads = try temporaryFolder()
+        let other = downloads.appendingPathComponent("top")
+        try manager.createDirectory(at: other, withIntermediateDirectories: false)
+        try Data("private".utf8).write(to: other.appendingPathComponent("secret"))
+        let kept = downloads.appendingPathComponent("top 2")
+        try manager.moveItem(at: arrived, to: kept)
+
+        for link in ["sub/back", "self"].map({ kept.appendingPathComponent($0).path }) {
+            XCTAssertFalse(manager.fileExists(atPath: link), "\(link) leads into the other folder")
+            XCTAssertNil(try? manager.destinationOfSymbolicLink(atPath: link))
+        }
+        XCTAssertNotNil(finished.error)
+    }
+
     func testOnlyLeadingStepsUpAreTakenInALink() {
         let top = URL(fileURLWithPath: "/tmp/download/top", isDirectory: true)
         let sub = top.appendingPathComponent("sub", isDirectory: true)
@@ -311,7 +360,11 @@ final class VNCFileTransferControllerTests: XCTestCase {
         XCTAssertTrue(safe("../other/file", sub))
         XCTAssertTrue(safe("..", sub))
         XCTAssertFalse(safe("../..", sub))
+        XCTAssertFalse(safe("../../top/file", sub), "Back in by a name it may not keep")
+        XCTAssertFalse(safe("../top", top))
+        XCTAssertFalse(safe("file", top.deletingLastPathComponent()), "A link beside the folder")
         XCTAssertFalse(safe("d/..", top))
+        XCTAssertFalse(safe("d/../\u{308}x", top), "A slash with a mark after it is still a slash")
         XCTAssertFalse(safe("a/../b", sub))
         XCTAssertFalse(safe("/etc/hosts", sub))
         XCTAssertFalse(safe("", sub))
@@ -327,10 +380,52 @@ final class VNCFileTransferControllerTests: XCTestCase {
         XCTAssertNotNil(finished.error)
     }
 
+    /// A file that stops before the length the Mac gave for it is not the file
+    /// that was asked for, even when the Mac ends the session like any other.
+    func testAFileThatStopsEarlyIsNotReportedAsComplete() async throws {
+        let events = WriterEvents()
+        let writer = DownloadWriter(folder: try temporaryFolder()) { events.append($0) }
+        writer.addSession(1)
+        feed(writer, [
+            .item(session: 1, .init(kind: .folder, name: "top", level: 0)),
+            .item(session: 1, .init(kind: .file, name: "first", level: 1, dataSize: 8)),
+            .fileData(session: 1, Data("half".utf8)),
+            .item(session: 1, .init(kind: .file, name: "second", level: 1, dataSize: 4)),
+            .fileData(session: 1, Data("done".utf8)),
+            .item(session: 1, .init(kind: .file, name: "last", level: 1, dataSize: 4)),
+            .end(session: 1, status: 0),
+        ])
+        let finished = try await events.finished()
+        let error = try XCTUnwrap(finished.error)
+        XCTAssertTrue(error.contains("first"), error)
+        XCTAssertFalse(error.contains("second"), error)
+        XCTAssertTrue(error.contains("last"), error)
+        // What did come is kept.
+        let top = try XCTUnwrap(finished.url)
+        XCTAssertEqual(try String(contentsOf: top.appendingPathComponent("first"), encoding: .utf8), "half")
+        XCTAssertEqual(try String(contentsOf: top.appendingPathComponent("second"), encoding: .utf8), "done")
+    }
+
     // MARK: - Helpers
 
     private func reply(paths: [String], handle: UInt32 = 1) -> P.DragOutReply {
         P.DragOutReply(handle: handle, paths: paths, dragImagePNG: nil)
+    }
+
+    /// How much a download comes to is what the other side says. Two that
+    /// each say the largest number there is cannot be added up.
+    func testTotalsThatCannotBeAddedUpAreNotTheEndOfTheApp() async throws {
+        let folder = try temporaryFolder()
+        let events = WriterEvents()
+        let writer = DownloadWriter(folder: folder) { events.append($0) }
+        let endless = P.Summary(totalBytes: .max, fileCount: 1, folderCount: 0)
+        for session in UInt32(1)...3 { writer.addSession(session) }
+        feed(writer, [
+            .summary(session: 1, endless), .summary(session: 2, endless), .summary(session: 3, endless),
+            .end(session: 1, status: 0), .end(session: 2, status: 0),
+        ])
+        _ = try await events.finished()
+        XCTAssertEqual(events.largestTotal, .max)
     }
 
     private func feed(_ writer: DownloadWriter, _ messages: [P.ServerMessage]) {
@@ -357,6 +452,10 @@ private final class WriterEvents {
     private var events: [DownloadWriter.Event] = []
 
     func append(_ event: DownloadWriter.Event) { events.append(event) }
+
+    var largestTotal: Int64? {
+        events.compactMap { if case .progress(let total, _) = $0 { total } else { nil } }.max()
+    }
 
     func finished() async throws -> (url: URL?, error: String?) {
         for _ in 0..<200 {

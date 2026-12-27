@@ -268,6 +268,38 @@ final class StandardFramebufferPipelineTests: XCTestCase {
         ])
     }
 
+    /// Thousands of dots with gaps between them leave thousands of areas to
+    /// look through for each dot that follows, on the main thread. It took
+    /// seconds, and no picture is drawn that way.
+    func testAPictureOfScatteredDotsIsShownAsItIs() {
+        var tracker = StandardInitialFramePresentationTracker()
+        var rects = [dctRect(x: 0, y: 0, width: 0, height: 0, type: 2)]
+        for index in 0..<16_000 {
+            let dot = FramebufferRect(
+                x: UInt16(index % 200 * 2), y: UInt16(index / 200 * 2),
+                width: 1, height: 1, encoding: .raw)
+            rects.append((dot, Data(count: 4)))
+        }
+        XCTAssertTrue(tracker.ingest(
+            rects, framebufferWidth: 800, framebufferHeight: 600))
+        XCTAssertEqual(tracker.uncoveredRegions, [])
+    }
+
+    /// The tiles of a picture lie side by side, and all of them are waited
+    /// for.
+    func testAPictureInManyTilesIsWaitedFor() {
+        var tracker = StandardInitialFramePresentationTracker()
+        var tiles: [(FramebufferRect, Data)] = []
+        for y in stride(from: 0, to: 2_160, by: 16) {
+            for x in stride(from: 0, to: 3_840, by: 16) {
+                tiles.append(dctRect(x: x, y: y, width: 16, height: 16, type: 0))
+            }
+        }
+        let last = tiles.removeLast()
+        XCTAssertFalse(tracker.ingest(tiles, framebufferWidth: 3_840, framebufferHeight: 2_160))
+        XCTAssertTrue(tracker.ingest([last], framebufferWidth: 3_840, framebufferHeight: 2_160))
+    }
+
     /// A MacBook with a smaller Sidecar iPad to its right. The bounding box
     /// has never-encoded gaps above and below the iPad.
     private static let sidecarLayout = [
@@ -3670,6 +3702,19 @@ final class TouchInputHandlerTests: XCTestCase {
     ) {
         XCTAssertEqual(point.x, x, accuracy: 0.0001, file: file, line: line)
         XCTAssertEqual(point.y, y, accuracy: 0.0001, file: file, line: line)
+    }
+
+    func testDirectTouchQueuePreservesPressAndLift() {
+        var queue = SessionInputQueue()
+        func sample(_ x: Double, down: Bool = true) -> SessionInputEvent {
+            .directTouch(AppleDirectTouch(displayID: 7, contacts: [
+                .init(id: 0, x: x, y: 0.5, phase: down ? .touching : .lifted)!
+            ])!)
+        }
+        for event in [sample(0), sample(0.1), sample(0.9), sample(1, down: false), sample(0)] {
+            queue.enqueue(event)
+        }
+        XCTAssertEqual(queue.pending, [sample(0), sample(0.9), sample(1, down: false), sample(0)])
     }
 
     func testInputQueueCoalescesStalePointerPositionsButKeepsRunStart() {

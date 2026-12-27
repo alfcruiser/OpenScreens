@@ -2,6 +2,7 @@
 import AVFoundation
 import AVKit
 import OpenScreensCore
+import OSLog
 import SwiftUI
 import Synchronization
 import UIKit
@@ -10,11 +11,9 @@ import rootshellVNC
 /// Shows a session's remote screen in Picture in Picture, so it can be kept
 /// an eye on from another app.
 ///
-/// The system's floating window shows a sample-buffer layer, and the layer
-/// is given the pictures the session shows on its own screen, as they are,
-/// by a ``PictureInPictureFeed``: nothing is copied or drawn on the way, and
-/// the layer scales them to the window. With two displays, the window shows
-/// the first.
+/// The system's floating window shows a sample-buffer layer. The feed
+/// supplies standard-range frames, mapping HDR before enqueueing. With
+/// two displays, the window shows the first.
 ///
 /// The window takes those pictures at the rate the settings ask for, and
 /// only as they come: a still screen gives it nothing to do. Asked for from
@@ -27,14 +26,26 @@ import rootshellVNC
 /// the session reconnects.
 @MainActor @Observable
 final class PictureInPicture: NSObject {
-    /// Whether this device can show Picture in Picture at all.
+    /// Whether the app can show Picture in Picture at all: the device has to
+    /// be one that does, and the app has to declare the background mode for
+    /// audio, which the system wants for it. In an app without the mode the
+    /// window would go with the app, so there it is not offered.
     static var isSupported: Bool {
-        AVPictureInPictureController.isPictureInPictureSupported()
+        isDeclared && AVPictureInPictureController.isPictureInPictureSupported()
     }
+
+    private static let isDeclared: Bool = {
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]
+        return modes?.contains("audio") == true
+    }()
 
     /// Whether the remote screen is in the floating window, or on its way
     /// there.
     private(set) var isActive = false
+    var startFailure: String?
+    @ObservationIgnored private var pendingStart: Task<Void, Never>?
+    @ObservationIgnored private var hasEnqueuedPicture = false
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "OpenScreens", category: "PictureInPicture")
 
     /// How often the window is drawn.
     @ObservationIgnored var frameRate = PictureInPictureFrameRate.fifteen {
@@ -93,6 +104,7 @@ final class PictureInPicture: NSObject {
             self?.show(picture)
         }
         layer.videoGravity = .resizeAspect
+        layer.preferredDynamicRange = .standard
         guard Self.isSupported else { return }
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: layer, playbackDelegate: self)
@@ -105,7 +117,9 @@ final class PictureInPicture: NSObject {
     }
 
     isolated deinit {
+        pendingStart?.cancel()
         lifecycleTasks.forEach { $0.cancel() }
+        if holdsAudioSession { AppAudioSession.shared.letGo() }
     }
 
     private func observeApplicationLifecycle() {
@@ -137,6 +151,12 @@ final class PictureInPicture: NSObject {
                     stop()
                 }
             },
+            Task { [weak self] in
+                await observeValues({ [weak self] in self?.session?.microphoneUse }) { [weak self] use in
+                    self?.feed?.isMicrophoneHeard = use == .heard
+                    return self != nil
+                }
+            },
         ]
     }
 
@@ -151,7 +171,13 @@ final class PictureInPicture: NSObject {
 
     /// Closes the window and stops drawing, as the session leaves the screen.
     func end() {
+        let wasUp = isActive
         stop()
+        // Whoever ends it may be letting go of it as well, and is then gone
+        // before the system says that the window has closed. Where this one
+        // had none up, a second window with the same session may have.
+        if wasUp { session?.pictureInPictureChanged(isUp: false) }
+        startFailure = nil
         isPrepared = false
         followFrames()
         given = []
@@ -172,26 +198,48 @@ final class PictureInPicture: NSObject {
 
     func start() {
         guard let controller, !isActive else { return }
+        startFailure = nil
         isActive = true
         prepare()
         followFrames()
-        Task {
-            // The window can only come up once the layer has a picture to
-            // show, which takes a moment after the first frame.
-            for _ in 0..<20 where !controller.isPictureInPicturePossible {
-                try? await Task.sleep(for: .milliseconds(50))
-            }
-            guard isActive else { return }
-            if controller.isPictureInPicturePossible {
-                controller.startPictureInPicture()
-            } else {
-                isActive = false
-                followFrames()
+        pendingStart = Task { [weak self] in
+            // AVKit can allow PiP before the first HDR conversion finishes.
+            // A previous window can also leave a picture on the layer.
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !Task.isCancelled {
+                guard let self, isActive else { return }
+                let ready = layer.isReadyForDisplay
+                let possible = controller.isPictureInPicturePossible
+                if hasEnqueuedPicture && ready && possible {
+                    pendingStart = nil
+                    Self.log.notice("Starting PiP with a displayable frame")
+                    controller.startPictureInPicture()
+                    return
+                }
+                if ContinuousClock.now >= deadline {
+                    Self.log.error("PiP timeout: enqueued=\(self.hasEnqueuedPicture) ready=\(ready) possible=\(possible) audio=\(self.holdsAudioSession)")
+                    if hasEnqueuedPicture && possible {
+                        // The layer never said that its picture is up, but
+                        // the system would have the window. It says so itself
+                        // if it cannot, and is not kept from trying.
+                        pendingStart = nil
+                        controller.startPictureInPicture()
+                        return
+                    }
+                    startFailure = hasEnqueuedPicture && ready
+                        ? String(localized: "Picture in Picture is currently unavailable. Try again in a moment.")
+                        : String(localized: "The video preview didn’t become ready. Try again once the desktop is visible.")
+                    windowWentAway()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(16))
             }
         }
     }
 
     func stop() {
+        pendingStart?.cancel()
+        pendingStart = nil
         guard isActive else { return }
         if controller?.isPictureInPictureActive == true {
             controller?.stopPictureInPicture()
@@ -204,6 +252,8 @@ final class PictureInPicture: NSObject {
     /// Closed, or never came up. In the background, the session stops with
     /// it, as it would have had the app been put away without it.
     private func windowWentAway() {
+        pendingStart?.cancel()
+        pendingStart = nil
         isActive = false
         session?.pictureInPictureChanged(isUp: false)
         followFrames()
@@ -231,14 +281,18 @@ final class PictureInPicture: NSObject {
             // The app goes on running behind the window only while it is
             // playing; mixing leaves whatever else is playing alone.
             let audio = AVAudioSession.sharedInstance()
+            AppAudioSession.shared.take()
             try? audio.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             holdsAudioSession = (try? audio.setActive(true)) != nil
-        } else if interval == nil, isAppInBackground, holdsAudioSession {
-            // Put away without the window: nothing should keep the app
-            // running, as nothing did before the window could.
+            if !holdsAudioSession { AppAudioSession.shared.letGo() }
+        } else if interval == nil, holdsAudioSession {
+            // Without the window nothing should keep the app running once it
+            // is put away, as nothing did before the window could.
             holdsAudioSession = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            AppAudioSession.shared.letGo()
         }
+        if interval == nil { hasEnqueuedPicture = false }
+        feed?.isInBackground = isAppInBackground
         feed?.interval = interval
         followPlayback()
     }
@@ -262,6 +316,7 @@ final class PictureInPicture: NSObject {
             renderer.flush()
         }
         renderer.enqueue(sample)
+        hasEnqueuedPicture = true
         given = [given.last, picture].compactMap { $0 }
     }
 
@@ -300,10 +355,18 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
     ) {
         // Started from the button, or by the system on the way out.
         MainActor.assumeIsolated {
+            pendingStart?.cancel()
+            pendingStart = nil
             isActive = true
             session?.pictureInPictureChanged(isUp: true)
             followFrames()
         }
+    }
+
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(
+        _ controller: AVPictureInPictureController
+    ) {
+        MainActor.assumeIsolated { Self.log.notice("PiP window started") }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
@@ -319,6 +382,11 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
         failedToStartPictureInPictureWithError error: any Error
     ) {
         MainActor.assumeIsolated {
+            let failure = error as NSError
+            Self.log.error("PiP start failed: \(failure.domain, privacy: .public) \(failure.code) ready=\(self.layer.isReadyForDisplay) audio=\(self.holdsAudioSession)")
+            if isActive && !startsAutomatically {
+                startFailure = failure.localizedDescription
+            }
             windowWentAway()
         }
     }

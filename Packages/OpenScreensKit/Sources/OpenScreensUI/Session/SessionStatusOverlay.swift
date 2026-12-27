@@ -5,7 +5,10 @@ import SwiftUI
 /// progress, a credential form, or what went wrong. Connected to a Mac at
 /// its login window, an offer to log in.
 struct SessionStatusOverlay: View {
+    @Environment(AppModel.self) private var model
     let session: RemoteSession
+    /// Leads to OpenScreens Pro, in an app that sells it.
+    var onPro: (() -> Void)?
     let onClose: () -> Void
 
     var body: some View {
@@ -18,12 +21,11 @@ struct SessionStatusOverlay: View {
                     detail: session.progressDescription,
                     onCancel: onClose)
             case .reconnecting(let attempt):
+                let words = session.reconnectionWords(attempt: attempt)
                 ProgressCard(
                     computer: session.computer,
-                    title: String(localized: "Reconnecting…"),
-                    detail: attempt > 1
-                        ? String(localized: "Attempt \(attempt)")
-                        : String(localized: "The connection was interrupted."),
+                    title: words.title,
+                    detail: words.detail,
                     onCancel: onClose)
             case .awaitingCredentials(let prompt):
                 CredentialCard(session: session, prompt: prompt, onCancel: onClose)
@@ -54,13 +56,15 @@ struct SessionStatusOverlay: View {
                 } else {
                     FailureCard(
                         computer: session.computer,
-                        title: session.wasEndedRemotely
+                        title: session.wasEndedRemotely || session.endedWithHighPerformance
                             ? String(localized: "Session Ended")
                             : String(localized: "Couldn't Connect"),
                         message: message,
+                        onPro: session.wouldGoOnWithPro ? onPro : nil,
                         onWake: session.canWake ? { session.wakeAndRetry() } : nil,
                         onRetry: { session.retry() },
                         onClose: onClose)
+                        .onAppear { model.couldNotReach(session.computer) }
                 }
             case .connected:
                 if session.offersLoginWindowPassword {
@@ -97,11 +101,13 @@ private struct CardHeader: View {
             Text(title)
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.center)
-            Text(computer.displayAddress)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if !DemoComputer.isDemo(computer) {
+                Text(computer.displayAddress)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
     }
 }
@@ -125,7 +131,7 @@ private struct ProgressCard: View {
             }
             .animation(.default, value: detail)
             Button("Cancel", role: .cancel, action: onCancel)
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .keyboardShortcut(.cancelAction)
         }
         .padding(26)
@@ -139,6 +145,8 @@ private struct FailureCard: View {
     let computer: Computer
     let title: String
     let message: String
+    /// Leads to OpenScreens Pro, for a session that would have gone on with it.
+    var onPro: (() -> Void)?
     /// Sends a Wake-on-LAN packet first, for computers with an address saved.
     var onWake: (() -> Void)?
     let onRetry: () -> Void
@@ -174,17 +182,21 @@ private struct FailureCard: View {
                     .font(.footnote)
                 }
             }
+            if let onPro {
+                Button(ProModel.wayThere, systemImage: "bolt.fill", action: onPro)
+                    .buttonStyle(.borderless)
+            }
             HStack(spacing: 12) {
                 Button("Close", role: .cancel, action: onClose)
-                    .buttonStyle(.glass)
+                    .glassButtonStyle()
                     .keyboardShortcut(.cancelAction)
                 if let onWake {
                     Button("Wake", systemImage: "power", action: onWake)
-                        .buttonStyle(.glass)
+                        .glassButtonStyle()
                         .help("Send a Wake-on-LAN signal, then try again")
                 }
                 Button("Try Again", action: onRetry)
-                    .buttonStyle(.glassProminent)
+                    .glassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -220,14 +232,14 @@ struct SessionChoiceCard: View {
                 Button(action: onLogIn) {
                     Text("Log In as Yourself").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
                 Button(action: onShare) {
                     Text(shareTitle).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 Button("Cancel", role: .cancel, action: onCancel)
-                    .buttonStyle(.glass)
+                    .glassButtonStyle()
                     .keyboardShortcut(.cancelAction)
             }
             .controlSize(.large)
@@ -284,11 +296,11 @@ struct LoginWindowCard: View {
                 Button(action: onDecline) {
                     Text("Not Now").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 Button(action: onLogIn) {
                     Text("Log In").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
             }
             .controlSize(.large)
         }
@@ -353,16 +365,16 @@ struct HostKeyCard: View {
                     // The safe answer is the default one.
                     Button(prompt.subject == .certificate ? "Trust New Certificate" : "Trust New Key",
                            role: .destructive, action: onTrust)
-                        .buttonStyle(.glass)
+                        .glassButtonStyle()
                     Button("Cancel", role: .cancel, action: onCancel)
-                        .buttonStyle(.glassProminent)
+                        .glassProminentButtonStyle()
                         .keyboardShortcut(.defaultAction)
                 } else {
                     Button("Cancel", role: .cancel, action: onCancel)
-                        .buttonStyle(.glass)
+                        .glassButtonStyle()
                         .keyboardShortcut(.cancelAction)
                     Button("Trust and Connect", action: onTrust)
-                        .buttonStyle(.glassProminent)
+                        .glassProminentButtonStyle()
                         .keyboardShortcut(.defaultAction)
                 }
             }
@@ -516,10 +528,10 @@ private struct CredentialCard: View {
 
             HStack(spacing: 12) {
                 Button("Cancel", role: .cancel, action: onCancel)
-                    .buttonStyle(.glass)
+                    .glassButtonStyle()
                     .keyboardShortcut(.cancelAction)
                 Button("Connect", action: submit)
-                    .buttonStyle(.glassProminent)
+                    .glassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSubmit)
             }

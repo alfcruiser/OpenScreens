@@ -91,13 +91,29 @@ public final class RemoteSession: Identifiable {
     /// Whether settings changed during the session are written back to the
     /// library. False for sessions opened with one-off overrides.
     @ObservationIgnored private let persistsSettings: Bool
+    /// The computer's settings as the library had them when the session last
+    /// looked, to tell what was changed there since.
+    @ObservationIgnored private var librarySettings: ConnectionSettings
+    /// The settings the engine's configuration was made from.
+    @ObservationIgnored private var configuredSettings: ConnectionSettings
 
     /// The engine session. Canvases read its layers and frames directly.
     public let engine: VNCSession
     public let clipboard: VNCClipboardSynchronizer
 
     /// Zoom and pan state, shared between the canvas and the toolbar.
-    public var viewport = Viewport()
+    public var viewport = Viewport() {
+        didSet {
+            if isZoomed != viewport.isTransformed {
+                isZoomed = viewport.isTransformed
+            }
+        }
+    }
+
+    /// Whether the picture is zoomed or moved. The viewport says so too, but
+    /// changes with every step of a pan, and with it whatever reads it: for
+    /// the menus that is all of them.
+    public private(set) var isZoomed = false
 
     #if os(iOS)
     /// Connects this session's SwiftUI chrome with its UIKit canvas.
@@ -112,6 +128,8 @@ public final class RemoteSession: Identifiable {
 
     public private(set) var statistics: SessionStatistics?
     public private(set) var connectedAt: Date?
+    /// When it last connected, by itself or because a mode was chosen.
+    @ObservationIgnored private var lastConnectedAt: Date?
     /// Asked whether a stretch of this length counts as a use of the app:
     /// when the session is closed while it is connected, and when the app
     /// is left or quit with it open. A session counts once.
@@ -129,6 +147,20 @@ public final class RemoteSession: Identifiable {
     /// The mode the user asked for, kept so a session that fell back to
     /// Standard can say so.
     public private(set) var requestedQuality: QualityMode
+    /// Whether this connection does without the High Performance that was
+    /// asked for, because today's is used up. See ``HighPerformanceMeter``.
+    public private(set) var isWithoutHighPerformance = false
+    /// Whether it went from High Performance to Standard while it was open,
+    /// because today's ran out, and the person has not been told.
+    public private(set) var lostHighPerformance = false
+    /// Whether it was ended with today's High Performance, as a session that
+    /// Standard has no equal to is. See ``hasOwnSession``.
+    public private(set) var endedWithHighPerformance = false
+    /// What the person was last told in this session of the day's running
+    /// out.
+    var toldItRunsLow: ToldItRunsLow?
+    /// Whether the day's ran out with High Performance on screen here.
+    @ObservationIgnored private var hasShownHighPerformance = false
 
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let credentials: CredentialStore
@@ -136,7 +168,23 @@ public final class RemoteSession: Identifiable {
     @ObservationIgnored private let sshKeys: SSHKeyStore
     @ObservationIgnored private let knownHosts: KnownHostsStore
     @ObservationIgnored private let trustedServers: KnownHostsStore
+    /// Where the folders are kept for the next session, if they are.
+    @ObservationIgnored private let sharedFolders: SharedFolderStore?
+    /// What of this device a Remote Desktop session uses, and the demo.
+    @ObservationIgnored private let devices: RDPSessionDevices
+    /// The demo computer, when that is what this is a session on.
+    @ObservationIgnored private let demo: DemoSession?
+    /// The folders of this device the computer may use.
+    public private(set) var folders: [SharedFolder]
+    /// Those it does without, and why.
+    public private(set) var folderProblems: [SharedFolder.ID: SharedFolderProblem] = [:]
+    /// What the session does with this device's microphone. Whoever is heard
+    /// by another computer is to see it, for as long as they are.
+    public private(set) var microphoneUse: MicrophoneUse = .off
     @ObservationIgnored private let previews: PreviewStore
+    /// Knows what is left of today's High Performance, where there is only
+    /// so much of it in a day. Nil for a session nobody counts.
+    @ObservationIgnored private let highPerformance: HighPerformanceMeter?
     /// Why an attempt ended, when it ended over the computer's certificate
     /// or key and not over a password.
     @ObservationIgnored private var identityFailure: String?
@@ -162,6 +210,7 @@ public final class RemoteSession: Identifiable {
     @ObservationIgnored private var connectTask: Task<Void, Never>?
     @ObservationIgnored private var connectAttempt = 0
     @ObservationIgnored private var observationTask: Task<Void, Never>?
+    @ObservationIgnored private var devicesTasks: [Task<Void, Never>] = []
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
     @ObservationIgnored private var pendingCredentials: (username: String?, password: String, remember: Bool)?
     /// A quick connection's password belongs only to its live session.
@@ -242,11 +291,15 @@ public final class RemoteSession: Identifiable {
         sshKeys: SSHKeyStore = SSHKeyStore(storage: InMemorySecretStorage()),
         knownHosts: KnownHostsStore = KnownHostsStore(fileURL: nil),
         trustedServers: KnownHostsStore = .screenSharingServers(fileURL: nil),
-        previews: PreviewStore = PreviewStore(directory: nil)
+        previews: PreviewStore = PreviewStore(directory: nil),
+        sharedFolders: SharedFolderStore? = nil,
+        highPerformance: HighPerformanceMeter? = nil
     ) {
         self.computer = computer
         self.isSaved = isSaved
         self.persistsSettings = persistsSettings
+        self.librarySettings = library.computer(computer.id)?.settings ?? computer.settings
+        self.configuredSettings = computer.settings
         self.library = library
         self.credentials = credentials
         self.appSettings = settings
@@ -254,16 +307,26 @@ public final class RemoteSession: Identifiable {
         self.knownHosts = knownHosts
         self.trustedServers = trustedServers
         self.previews = previews
+        self.sharedFolders = sharedFolders
+        self.highPerformance = highPerformance
+        self.folders = isSaved ? sharedFolders?.folders(for: computer.id) ?? [] : []
         if let initialPassword, !initialPassword.isEmpty, !isSaved {
             let username = computer.username?.trimmingCharacters(in: .whitespaces) ?? ""
             self.quickCredentials = (username.isEmpty ? nil : username, initialPassword)
         }
         self.requestedQuality = computer.settings.quality
-        let engine = VNCSession(configuration: Self.configuration(for: computer))
+        let devices = RDPSessionDevices()
+        self.devices = devices
+        let demo = DemoComputer.isDemo(computer) ? DemoSession() : nil
+        self.demo = demo
+        let engine = VNCSession(configuration: Self.configuration(for: computer, devices: devices, demo: demo))
         self.engine = engine
         self.clipboard = VNCClipboardSynchronizer(session: engine)
         self.viewport.scaling = computer.settings.scaling
         observeEngine()
+        devices.share(folders)
+        observeDevices()
+        giveDevicesToDemo()
         #if os(iOS)
         observeApplicationLifecycle()
         #endif
@@ -272,6 +335,8 @@ public final class RemoteSession: Identifiable {
     isolated deinit {
         connectTask?.cancel()
         observationTask?.cancel()
+        devicesTasks.forEach { $0.cancel() }
+        curtainTask?.cancel()
         statisticsTask?.cancel()
         desktopSizeCheck?.cancel()
         #if os(iOS)
@@ -295,7 +360,7 @@ public final class RemoteSession: Identifiable {
         if hasEnded { return .ended }
         switch engine.connectionState {
         case .idle:
-            if let failureMessage { return .failed(failureMessage) }
+            if let reasonItFailed { return .failed(reasonItFailed) }
             return isStarting ? .connecting : .idle
         case .connecting:
             return .connecting
@@ -304,7 +369,7 @@ public final class RemoteSession: Identifiable {
         case .reconnecting(let attempt, _):
             return .reconnecting(attempt: attempt)
         case .disconnecting, .disconnected:
-            if let failureMessage { return .failed(failureMessage) }
+            if let reasonItFailed { return .failed(reasonItFailed) }
             if isStarting { return .connecting }
             if engine.endedByRemoteUser {
                 // Shown as a failure so the way back in is a deliberate one,
@@ -320,14 +385,28 @@ public final class RemoteSession: Identifiable {
             // The engine still shows how the last attempt ended while the
             // next one is getting under way.
             if isStarting { return .connecting }
-            if failureMessage == nil,
+            if reasonItFailed == nil,
                engine.lastError == .authenticationFailed(VNCProtocolError.consoleShareDeclinedReason) {
                 // A reconnection asks whoever is at the console again.
                 return .failed(consoleShareDeclinedMessage)
             }
-            return .failed(failureMessage ?? message)
+            return .failed(reasonItFailed ?? message)
         }
     }
+
+    /// Why there is no connection, where the session itself knows. One that
+    /// ended with the day's High Performance can be had again as soon as
+    /// there is more, and says so then.
+    private var reasonItFailed: String? {
+        guard endedWithHighPerformance else { return failureMessage }
+        return isOverTheAllowance
+            ? String(localized: "Today's High Performance is used up, and only High Performance has a session of your own on a Mac somebody else is using. If you connect today, you will see their screen. There is more tomorrow, and no limit with OpenScreens Pro.")
+            : String(localized: "You have High Performance again: try again, and log in as yourself.")
+    }
+
+    /// Whether Pro would bring back a session that ended with the day's High
+    /// Performance. Not once it was bought, or on another day.
+    var wouldGoOnWithPro: Bool { endedWithHighPerformance && isOverTheAllowance }
 
     public var isConnected: Bool { engine.connectionState.isConnected }
 
@@ -347,13 +426,58 @@ public final class RemoteSession: Identifiable {
         return engine.connectionPhaseDescription
     }
 
+    /// A connection that was closed to go on in another way, by the app or
+    /// for its user. Nobody lost it.
+    struct Changeover: Equatable {
+        /// The mode it goes over to, where that is another than before.
+        var quality: QualityMode?
+    }
+
+    /// What the session is connecting again for, where that was meant.
+    private(set) var changeover: Changeover?
+
+    /// What to say while the session connects again. That a connection was
+    /// interrupted is said of one that was, and not to somebody who has just
+    /// chosen another mode, or paid for one.
+    func reconnectionWords(attempt: Int) -> (title: String, detail: String) {
+        let title = changeover?.quality.map { String(localized: "Changing to \($0.title)…") }
+            ?? String(localized: "Reconnecting…")
+        if attempt > 1 { return (title, String(localized: "Attempt \(attempt)")) }
+        return (title, changeover == nil
+            ? String(localized: "The connection was interrupted.") : String(localized: "This takes a moment."))
+    }
+
     /// The mode the connection is actually running in.
     public var activeQuality: QualityMode {
-        if engine.isHighPerformanceMode { return .highPerformance }
-        switch engine.configuration.videoQualityMode {
+        Self.resolvedActiveQuality(
+            isHighPerformanceMode: engine.isHighPerformanceMode,
+            videoQualityMode: engine.configuration.videoQualityMode,
+            isConnected: isConnected,
+            isAppleServer: engine.serverCapabilities != nil,
+            hasFallbackReason: engine.highPerformanceFallbackReason != nil,
+            hasStandardPicture: engine.hasStandardPicture || engine.currentImage != nil)
+    }
+
+    static func resolvedActiveQuality(
+        isHighPerformanceMode: Bool,
+        videoQualityMode: VNCConfiguration.VideoQualityMode,
+        isConnected: Bool,
+        isAppleServer: Bool,
+        hasFallbackReason: Bool,
+        hasStandardPicture: Bool
+    ) -> QualityMode {
+        if isHighPerformanceMode { return .highPerformance }
+        switch videoQualityMode {
         case .adaptive:
-            // Asked for High Performance but the stream is not up (yet).
-            return isConnected ? .standard : .highPerformance
+            guard isConnected else { return .highPerformance }
+            // Keep showing High Performance while an Apple server is still
+            // negotiating its media stream; only report Standard after an
+            // actual fallback, a Standard framebuffer picture, or a non-Apple
+            // server that never negotiates Apple media.
+            if isAppleServer, !hasFallbackReason, !hasStandardPicture {
+                return .highPerformance
+            }
+            return .standard
         case .standard: return .standard
         case .fullQuality: return .fullQuality
         }
@@ -362,11 +486,31 @@ public final class RemoteSession: Identifiable {
     /// What the connection is called where its mode is shown: the quality
     /// mode it runs in, or Remote Desktop, which has no modes.
     public var modeTitle: String {
-        computer.remoteProtocol == .rdp ? String(localized: "Remote Desktop") : activeQuality.title
+        if isDemo { return String(localized: "Demo") }
+        return computer.remoteProtocol == .rdp ? String(localized: "Remote Desktop") : activeQuality.title
     }
 
     public var modeSymbolName: String {
-        computer.remoteProtocol == .rdp ? "pc" : activeQuality.symbolName
+        if isDemo { return "play.desktopcomputer" }
+        return computer.remoteProtocol == .rdp ? "pc" : activeQuality.symbolName
+    }
+
+    /// Whether there are modes to choose from, which only VNC has.
+    var hasModes: Bool { computer.remoteProtocol == .vnc && !isDemo }
+
+    // MARK: - The demo computer
+
+    /// Whether this is a session on the computer that is in the app itself.
+    public var isDemo: Bool { demo != nil }
+
+    /// Whether the sound there is played by ``devices``, and the microphone
+    /// heard through them: what the settings call the sound of Windows.
+    var usesDevicesForSound: Bool { computer.remoteProtocol == .rdp || isDemo }
+
+    private func giveDevicesToDemo() {
+        demo?.use(
+            devices.audio, forSound: settings.windowsSound == .thisDevice,
+            forMicrophone: settings.windowsMicrophone)
     }
 
     /// Why the session is not running in the mode that was asked for.
@@ -374,6 +518,16 @@ public final class RemoteSession: Identifiable {
         if computer.ssh.isEnabled, requestedQuality == .highPerformance {
             // Its picture travels over UDP, which a tunnel does not carry.
             return String(localized: "High Performance is not available through an SSH tunnel.")
+        }
+        if isWithoutHighPerformance {
+            guard !isOverTheAllowance else {
+                return String(localized: "Today's High Performance is used up. There is more tomorrow, and no limit with OpenScreens Pro.")
+            }
+            // Another day has begun with the app in front, or somebody would
+            // be asked for it. Otherwise it was taken up again by itself.
+            return consoleUserBeingAsked == nil
+                ? String(localized: "There is High Performance again. Choose it to go back to it.")
+                : String(localized: "There is High Performance again. Choosing it asks whoever is at the Mac once more to share their screen.")
         }
         return engine.highPerformanceFallbackReason
     }
@@ -394,6 +548,9 @@ public final class RemoteSession: Identifiable {
 
     /// Remote pixels to a point of the remote desktop.
     public var remotePixelsPerPoint: CGFloat {
+        if isDemo {
+            return CGFloat(demoDesktop?.scalePercent ?? DemoComputer.ownDesktop.scalePercent) / 100
+        }
         // A desktop made to fit the view is always 2×. Any other is judged
         // by its width: a Retina-class display has at least this many pixels.
         if engine.isHighPerformanceMode, engine.configuration.displaySizingMode == .matchClient {
@@ -402,9 +559,11 @@ public final class RemoteSession: Identifiable {
         return (arrangement.remote.first?.width ?? remoteSize.width) >= 2400 ? 2 : 1
     }
 
-    /// Top-left of the shown screen inside the server's whole desktop.
+    /// Where the shown screen begins in the positions the server is sent:
+    /// its place on the server's whole desktop, or zero when the server
+    /// counts from the corner of that screen.
     public var remoteOrigin: CGPoint {
-        engine.presentedFramebufferRegion?.origin ?? .zero
+        engine.presentedInputOrigin
     }
 
     public var modifierConvention: ModifierConvention {
@@ -414,6 +573,24 @@ public final class RemoteSession: Identifiable {
         return ModifierConvention(
             optionIsMeta: false,
             swapsCommandAndControl: settings.swapCommandAndControl && !computer.kind.isApple)
+    }
+
+    var directTouchDisplayID: UInt32? {
+        Self.nativeTouchTarget(
+            kind: computer.kind, settings: settings, canSendInput: canSendInput,
+            supportsHID: engine.serverCapabilities?.supportsServerCommand(
+                AppleServerCapabilities.hidReportCommand) == true,
+            displays: engine.remoteDisplays)
+    }
+
+    static func nativeTouchTarget(
+        kind: ComputerKind, settings: ConnectionSettings, canSendInput: Bool,
+        supportsHID: Bool, displays: [VNCRemoteDisplay]
+    ) -> UInt32? {
+        guard kind.isApple, settings.usesNativeTouch, settings.touchInput == .touch,
+              canSendInput, supportsHID,
+              settings.displays == .single, displays.count == 1 else { return nil }
+        return displays.first?.id
     }
 
     public var canSendInput: Bool {
@@ -449,6 +626,10 @@ public final class RemoteSession: Identifiable {
             // about to pass through the sizes between the two.
             lastFold = CACurrentMediaTime()
         }
+        #if os(iOS)
+        // The new posture can switch input modes or resize the desktop.
+        canvasBridge.canvas?.cancelFingers()
+        #endif
         devicePosture = posture
         // Only a posture that wants a desktop of another size has anything to
         // ask the remote computer for again. Touch mode and the deck are
@@ -480,6 +661,18 @@ public final class RemoteSession: Identifiable {
     /// Whether the session's picture is in a Picture in Picture window, or
     /// on its way there.
     private(set) var isInPictureInPicture = false
+    /// The windows the session can be seen in, where they say so. An iPad
+    /// can have the app in several, one behind another or closed, and the
+    /// sessions in them go on. One session can be in two of them.
+    private var windowsOnScreen: Set<UUID>?
+    private var isWindowOnScreen: Bool { windowsOnScreen.map { !$0.isEmpty } ?? true }
+
+    /// A window that shows the session came on the screen, or went off it.
+    func window(_ id: UUID, isOnScreen: Bool) {
+        var windows = windowsOnScreen ?? []
+        if isOnScreen { windows.insert(id) } else { windows.remove(id) }
+        if windowsOnScreen != windows { windowsOnScreen = windows }
+    }
 
     /// Whether the session is paused while the app is out of sight: it is,
     /// unless its picture is in a Picture in Picture window.
@@ -498,6 +691,9 @@ public final class RemoteSession: Identifiable {
     /// The app went into the background, or came back from it.
     func appMovedToBackground(_ inBackground: Bool) {
         guard isAppInBackground != inBackground else { return }
+        #if os(iOS)
+        if inBackground { canvasBridge.canvas?.cancelFingers() }
+        #endif
         isAppInBackground = inBackground
         followSight()
     }
@@ -512,6 +708,7 @@ public final class RemoteSession: Identifiable {
     private func followSight() {
         let paused = isPausedOutOfSight
         engine.suspendsRemoteAudio = paused
+        devices.audio.isSuspended = paused
         if paused {
             engine.suspendsDisplayPresentation = true
         } else if engine.suspendsDisplayPresentation {
@@ -540,10 +737,17 @@ public final class RemoteSession: Identifiable {
         }
     }()
 
+    /// Has the engine leave the app's one audio session to whoever still
+    /// needs it when a Mac's sound is over.
+    private static let sharesTheAudioSession: Void = {
+        VNCAudioSessionPolicy.setRelease { AppAudioSession.shared.letGoUnlessNeeded() }
+    }()
+
     /// Follows the app into the background and out of it, and the device
     /// as it is locked and unlocked.
     private func observeApplicationLifecycle() {
         _ = Self.drawsNothingWhileLocked
+        _ = Self.sharesTheAudioSession
         appMovedToBackground(UIApplication.shared.applicationState == .background)
         let center = NotificationCenter.default
         lifecycleTasks = [
@@ -574,8 +778,14 @@ public final class RemoteSession: Identifiable {
     /// Starts connecting, asking for credentials first when none are saved.
     public func start() {
         guard !hasEnded, engine.connectionState.canConnect, connectTask == nil else { return }
+        let isFirst = !wasStarted
         wasStarted = true
         failureMessage = nil
+        if isFirst, wouldShowSomebodyElse {
+            // Said first. Trying again then goes ahead.
+            endedWithHighPerformance = true
+            return
+        }
         if let quickCredentials, !computer.signsInWithAccount || quickCredentials.username != nil {
             connect(username: quickCredentials.username, password: quickCredentials.password, remember: false)
             return
@@ -636,6 +846,29 @@ public final class RemoteSession: Identifiable {
         start()
     }
 
+    /// A desktop that is made to fit needs the canvas measurement before the
+    /// connection asks for it: a Mac's before the first media negotiation,
+    /// and Windows' as the session starts, or it is made twice. An external
+    /// display can attach after the phone view.
+    func startWhenCanvasIsReady() async {
+        guard !wasStarted else { return }
+        // A Mac in Standard shows the display it has.
+        let fitsTheDesktop = settings.resolution == .matchWindow
+            && (!computer.kind.isApple || settings.quality == .highPerformance)
+        if fitsTheDesktop {
+            let deadline = ContinuousClock.now + .milliseconds(600)
+            while lastViewSize == .zero, .now < deadline {
+                guard !Task.isCancelled, !wasStarted, !hasEnded else { return }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        } else {
+            // Keep the existing layout delay for other session types.
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        guard !Task.isCancelled, !hasEnded else { return }
+        startIfNeverStarted()
+    }
+
     public func cancelCredentials() {
         credentialPrompt = nil
         end()
@@ -646,6 +879,7 @@ public final class RemoteSession: Identifiable {
         failureMessage = nil
         chosenSession = nil
         consoleUserBeingAsked = nil
+        endedWithHighPerformance = false
         signedInWithAccount = !(username ?? "").isEmpty
         identityFailure = nil
         identityWasJustTrusted = false
@@ -676,6 +910,7 @@ public final class RemoteSession: Identifiable {
 
         isStarting = true
         engine.configuration = configuration
+        configuredSettings = computer.settings
         requestDisplaySize()
         let request = VNCCredentials(
             host: computer.host,
@@ -838,12 +1073,143 @@ public final class RemoteSession: Identifiable {
         }
     }
 
+    // MARK: - High Performance by the day
+
+    /// The mode a menu shows as the one in force, and changes. A session
+    /// that does without High Performance is in Standard, whatever its
+    /// computer is set to.
+    public var chosenQuality: QualityMode {
+        isWithoutHighPerformance ? .standard : settings.quality
+    }
+
+    /// Goes over to a mode chosen from a menu.
+    public func choose(_ quality: QualityMode) {
+        guard quality != chosenQuality else { return }
+        guard isWithoutHighPerformance, quality == .highPerformance else {
+            update { $0.quality = quality }
+            return
+        }
+        // It is what the computer is set to already. There may be some again
+        // by now, and if there is none, that is said once more.
+        if isOverTheAllowance {
+            lostHighPerformance = true
+        } else if isConnected {
+            isWithoutHighPerformance = false
+            reconnect()
+        }
+    }
+
+    /// Whether this is a session of the user's own, beside that of somebody
+    /// else who is using the Mac. Only High Performance has those. Standard
+    /// shows the screen of whoever is at the Mac.
+    ///
+    /// The user has chosen it, or it was all the Mac offered.
+    var hasOwnSession: Bool { chosenSession == .ownSession || engine.isInOwnSession }
+
+    /// Whether going on now would leave a session of the user's own for
+    /// Standard, and so for somebody else's screen, without the user having
+    /// chosen Standard. In the day's last minute no session starts in High
+    /// Performance any more.
+    private var wouldLoseOwnSession: Bool {
+        hasOwnSession && configuredSettings.quality == .highPerformance && !isWithoutHighPerformance
+            && isOverTheAllowance
+    }
+
+    /// Whether the user logged in as themselves the last time, beside
+    /// somebody else who was using the Mac, and would now see that one's
+    /// screen: the day's is used up, and a Mac that is asked for Standard
+    /// does not ask whose screen it is to be.
+    private var wouldShowSomebodyElse: Bool {
+        isSaved && appSettings.computersWithOwnSession.contains(computer.id) && isOverTheAllowance
+    }
+
+    /// Whether it goes on without although there is some again. Whoever is at
+    /// the Mac would be asked once more to share their screen. That is for the
+    /// user to begin, from the menu, and not for whatever else has the session
+    /// connect again.
+    private var leavesItToTheUser: Bool {
+        isWithoutHighPerformance && consoleUserBeingAsked != nil
+            && computer.settings.quality == .highPerformance
+    }
+
+    /// Whether High Performance is asked for and today's is used up.
+    private var isOverTheAllowance: Bool {
+        guard computer.settings.quality == .highPerformance, canHaveHighPerformance,
+              let highPerformance else { return false }
+        return !highPerformance.allowsHighPerformance
+    }
+
+    /// Whether High Performance can be had with this computer, as far as is
+    /// known. Where it cannot, today's being used up is not the reason, and
+    /// Pro would change nothing.
+    var canHaveHighPerformance: Bool {
+        // Remote Desktop has no modes, and an SSH tunnel does not carry it.
+        guard computer.remoteProtocol == .vnc, !computer.ssh.isEnabled else { return false }
+        // Only a Mac has it, and a computer that has shown it is one,
+        // whatever the library says.
+        if hasShownHighPerformance || engine.isHighPerformanceMode { return true }
+        return computer.mayHaveHighPerformance(as: appSettings)
+    }
+
+    /// Whether High Performance is chosen and the connection does without it
+    /// for a reason that has nothing to do with the day's limit: the Mac has
+    /// an Intel processor, or the network does not carry it.
+    var doesWithoutByItself: Bool {
+        #if DEBUG
+        if StandInProStore.pretendsHighPerformance { return false }
+        #endif
+        return isConnected && chosenQuality == .highPerformance && activeQuality != .highPerformance
+    }
+
+    /// Remembers whether the computer has High Performance, for a day on
+    /// which there is none left to try it with. To be called when a
+    /// connection that asked for it is over, or out of sight.
+    ///
+    /// - Parameter duration: How long it was connected, the last time it
+    ///   was. High Performance takes a while to come, and longer to be given
+    ///   up.
+    func noteWhetherItHasHighPerformance(after duration: TimeInterval) {
+        guard isSaved, highPerformance != nil, isConnected, chosenQuality == .highPerformance,
+              computer.remoteProtocol == .vnc, !computer.ssh.isEnabled, duration >= 30 else { return }
+        remember(hasHighPerformance: !doesWithoutByItself)
+    }
+
+    private func remember(hasHighPerformance: Bool) {
+        guard isSaved, appSettings.computersWithoutHighPerformance.contains(computer.id) == hasHighPerformance
+        else { return }
+        if hasHighPerformance {
+            appSettings.computersWithoutHighPerformance.remove(computer.id)
+        } else {
+            appSettings.computersWithoutHighPerformance.insert(computer.id)
+        }
+    }
+
+    /// Remembers whether the user last had a session of their own on this
+    /// Mac, for a day on which there is only Standard.
+    private func remember(ownSession: Bool) {
+        guard isSaved, highPerformance?.isLimitedWithoutPro == true,
+              appSettings.computersWithOwnSession.contains(computer.id) != ownSession else { return }
+        if ownSession {
+            appSettings.computersWithOwnSession.insert(computer.id)
+        } else {
+            appSettings.computersWithOwnSession.remove(computer.id)
+        }
+    }
+
     // MARK: - The computer's own certificate or key
 
     /// The engine's configuration for this computer, with the questions the
     /// engine has for the user routed to this session.
     private func sessionConfiguration() -> VNCConfiguration {
-        var configuration = Self.configuration(for: computer)
+        isWithoutHighPerformance = isOverTheAllowance || leavesItToTheUser
+        if !isWithoutHighPerformance { lostHighPerformance = false }
+        var asItGoes = computer
+        if isWithoutHighPerformance {
+            // For this connection only. The computer keeps its setting, and
+            // has High Performance again as soon as there is some.
+            asItGoes.settings.quality = .standard
+        }
+        var configuration = Self.configuration(for: asItGoes, devices: devices, demo: demo)
         configuration.certificateValidationHandler = { [weak self] request in
             guard let self, let certificate = request.certificateChainDER.first else { return .reject }
             return await self.decide(
@@ -1028,6 +1394,7 @@ public final class RemoteSession: Identifiable {
             }
         }
         chosenSession = choice
+        if let choice { remember(ownSession: choice == .ownSession) }
         consoleUserBeingAsked = choice == .console && request.asksConsoleUser
             ? request.consoleUserName ?? "" : nil
         return choice
@@ -1115,45 +1482,156 @@ public final class RemoteSession: Identifiable {
         }
     }
 
-    /// Tries again after a failure, reusing the last credentials.
+    /// Tries again after a failure, with the computer as the library has it
+    /// by now, and with what was last signed in with where that will do.
     public func retry() {
         guard !hasEnded else { return }
+        if !endedWithHighPerformance, wouldLoseOwnSession {
+            // Said first. Trying once more then goes ahead.
+            endWithHighPerformance()
+            return
+        }
         failureMessage = nil
         chosenSession = nil
         consoleUserBeingAsked = nil
-        if engine.connectionState.canConnect, connectTask == nil {
-            if case .failed = engine.connectionState, pendingCredentials == nil, quickCredentials == nil {
-                engine.retryConnection()
-            } else {
-                start()
+        endedWithHighPerformance = false
+        guard engine.connectionState.canConnect, connectTask == nil else { return }
+        let isReachedAsBefore = takeOverChangesFromLibrary()
+        // A session that was connected is taken up again by the engine, which
+        // still has what the user signed in with.
+        if case .failed = engine.connectionState, pendingCredentials == nil, quickCredentials == nil,
+           isReachedAsBefore, !signInWasRefused {
+            if computer.settings != configuredSettings || isWithoutHighPerformance != isOverTheAllowance {
+                configureForReconnecting()
             }
+            if engine.retryConnection() { return }
+        }
+        start()
+    }
+
+    /// Whether the last attempt ended over the name or the password, which
+    /// are then not to be tried again as they are.
+    private var signInWasRefused: Bool {
+        guard case .authenticationFailed(let reason) = engine.lastError else { return false }
+        let saysNothingOfThePassword = [
+            VNCProtocolError.serverIdentityRejectedReason, VNCProtocolError.serverIdentityMissingReason,
+            VNCProtocolError.sessionChoiceDeclinedReason, VNCProtocolError.consoleShareDeclinedReason,
+        ].contains(reason) || reason.hasPrefix("TLS handshake failed")
+        return !saysNothingOfThePassword
+    }
+
+    /// Takes over what was changed in the library since the session last
+    /// looked: an address or a mode that did not work is put right there,
+    /// with the session that failed still open. What was chosen for this
+    /// session only stays.
+    ///
+    /// - Returns: Whether the computer is still reached and signed in to the
+    ///   same way.
+    private func takeOverChangesFromLibrary() -> Bool {
+        guard isSaved, let current = library.computer(computer.id) else { return true }
+        let before = computer
+        let settings = before.settings.changed(from: librarySettings, to: current.settings)
+        librarySettings = current.settings
+        computer = current
+        computer.settings = before.settings
+        apply(settings, keepsChange: false)
+        return before.host == current.host && before.port == current.port
+            && before.username == current.username && before.ssh == current.ssh
+            && before.kind == current.kind && before.remoteProtocol == current.remoteProtocol
+    }
+
+    /// Gives the engine the settings as they are now, for a connection it
+    /// makes by itself with what it kept from the last one.
+    private func configureForReconnecting() {
+        let wasWithout = isWithoutHighPerformance
+        var configuration = configurationForReconnecting()
+        if computer.settings.quality == configuredSettings.quality, isWithoutHighPerformance == wasWithout {
+            // Where High Performance could not show anything, the engine has
+            // gone on in Standard. That is no less so for another setting.
+            configuration.videoQualityMode = engine.configuration.videoQualityMode
+        }
+        engine.configuration = configuration
+        configuredSettings = computer.settings
+    }
+
+    /// Connects again in the same window, which starts everything anew.
+    ///
+    /// A Mac sends a whole picture in High Performance only as a session
+    /// begins. What was lost on the way, and has not changed there since,
+    /// stays wrong until then.
+    public func reconnect() {
+        guard isConnected else { return }
+        if wouldLoseOwnSession {
+            endWithHighPerformance()
+            return
+        }
+        let before = engine.configuration.videoQualityMode
+        guard engine.reconnect(with: configurationForReconnecting()) else {
+            // It is connecting again already, with what it was given then.
+            isWithoutHighPerformance = highPerformance?.isLimitedWithoutPro == true
+                && canHaveHighPerformance && computer.settings.quality == .highPerformance
+                && engine.configuration.videoQualityMode == .standard
+                && engine.highPerformanceFallbackReason == nil
+            return
+        }
+        let after = engine.configuration.videoQualityMode
+        changeover = Changeover(quality: before == after ? nil : Self.quality(of: after))
+        configuredSettings = computer.settings
+        requestDisplaySize()
+    }
+
+    private static func quality(of mode: VNCConfiguration.VideoQualityMode) -> QualityMode {
+        switch mode {
+        case .adaptive: .highPerformance
+        case .standard: .standard
+        case .fullQuality: .fullQuality
         }
     }
 
-    /// Closes the connection. The session cannot be reused afterwards.
+    private func configurationForReconnecting() -> VNCConfiguration {
+        var configuration = sessionConfiguration()
+        // The tunnel, if there is one, carries the new connection too.
+        configuration.transportProvider = engine.configuration.transportProvider
+        return configuration
+    }
+
     /// Has the session counted as a use of the app, if it is connected and
     /// has not counted yet. Its user is closing it, or leaving the app with
     /// it open: on a phone most sessions are left and never closed, and a
     /// Mac app is quit with its windows open.
     func noteUse() {
-        guard !hasCountedAsUse, !hasEnded, isConnected, let connectedAt else { return }
-        hasCountedAsUse = countsAsUse?(Date.now.timeIntervalSince(connectedAt)) ?? false
+        guard !hasEnded, isConnected, let connectedAt else { return }
+        let duration = Date.now.timeIntervalSince(connectedAt)
+        noteWhetherItHasHighPerformance(after: Date.now.timeIntervalSince(lastConnectedAt ?? connectedAt))
+        guard !hasCountedAsUse else { return }
+        hasCountedAsUse = countsAsUse?(duration) ?? false
     }
 
-    public func end() {
-        guard !hasEnded else { return }
+    /// Closes the connection. The session cannot be reused afterwards.
+    ///
+    /// - Returns: What is still to be told the computer before the connection
+    ///   goes, when there is something: to lock, or that a key is let go of.
+    ///   It takes less than a second and happens by itself, unless the app is
+    ///   gone before it is over.
+    @discardableResult
+    public func end() -> Task<Void, Never>? {
+        guard !hasEnded else { return nil }
         for id in Array(scopedFiles.keys) {
             releaseSentFiles(of: id)
         }
-        var lock: (press: [KeyTransition], release: [KeyTransition])?
+        var lock: LockKeys?
+        var letsGo = false
         if isConnected {
             noteUse()
             savePreviewIfWanted()
             // Nothing may stay held on the other side.
-            releaseHardwareKeys()
-            if settings.lockOnDisconnect, canSendInput, computer.kind.isApple {
-                lock = combination(keysym: Keysym.character("q"), modifiers: [.control, .command])
-            }
+            #if os(iOS)
+            canvasBridge.canvas?.cancelFingers()
+            #endif
+            let held = keyboard.releaseAll()
+            letsGo = !held.isEmpty || !pointerButtonsDown.isEmpty
+            emit(held)
+            lock = lockKeys
         }
         hasEnded = true
         quickCredentials = nil
@@ -1163,19 +1641,38 @@ public final class RemoteSession: Identifiable {
         answerHostKey(trust: false)
         answerSessionChoice(nil)
         connectTask?.cancel()
+        curtainTask?.cancel()
         statisticsTask?.cancel()
         statisticsTask = nil
         clipboard.invalidate()
 
         guard let lock else {
             engine.disconnect()
-            return
+            guard letsGo else { return nil }
+            // The engine lets go of what is held before it closes the
+            // connection, and gives that a quarter of a second.
+            return Task {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
         }
-        // Control-Command-Q locks a Mac. The keys are queued behind whatever
-        // else is on its way out, so the connection is kept just long enough
-        // for the Mac to see the shortcut pressed and let go.
+        return lockAndDisconnect(lock)
+    }
+
+    private typealias LockKeys = (press: [KeyTransition], release: [KeyTransition])
+
+    /// What locks the Mac, where that is wanted when a session ends:
+    /// Control-Command-Q.
+    private var lockKeys: LockKeys? {
+        guard settings.lockOnDisconnect, canSendInput, computer.kind.isApple else { return nil }
+        return combination(keysym: Keysym.character("q"), modifiers: [.control, .command])
+    }
+
+    /// The keys are queued behind whatever else is on its way out, so the
+    /// connection is kept just long enough for the Mac to see the shortcut
+    /// pressed and let go.
+    private func lockAndDisconnect(_ lock: LockKeys) -> Task<Void, Never> {
         emit(lock.press)
-        Task {
+        return Task {
             try? await Task.sleep(for: .milliseconds(120))
             self.emit(lock.release)
             try? await Task.sleep(for: .milliseconds(350))
@@ -1186,9 +1683,12 @@ public final class RemoteSession: Identifiable {
     private func observeEngine() {
         observationTask = Task { [weak self] in
             guard let engine = self?.engine else { return }
-            for await state in Observations({ engine.connectionState }) {
-                guard let self else { return }
+            await observeValues {
+                engine.connectionState
+            } handle: { state in
+                guard let self else { return false }
                 self.engineStateChanged(state)
+                return true
             }
         }
     }
@@ -1196,10 +1696,27 @@ public final class RemoteSession: Identifiable {
     private func engineStateChanged(_ state: VNCConnectionState) {
         switch state {
         case .connected:
-            guard !didRunConnectActions else { return }
-            didRunConnectActions = true
-            didConnect()
+            changeover = nil
+            lastConnectedAt = .now
+            if !didRunConnectActions {
+                didRunConnectActions = true
+                didConnect()
+            }
+            drawWantedCurtain()
+            // A link does not say what it leads to, and is taken for one to a
+            // Mac. What turns out to be none never had High Performance, and
+            // the day's being used up is nothing to it.
+            if isWithoutHighPerformance, !isSaved, engine.serverCapabilities == nil {
+                isWithoutHighPerformance = false
+            }
+            // The engine connects again by itself with what it was given the
+            // last time, which may have been before there was some again.
+            takeUpHighPerformanceAgain()
         case .failed, .disconnected:
+            changeover = nil
+            #if os(iOS)
+            canvasBridge.canvas?.cancelFingers()
+            #endif
             lastStatisticsSample = nil
             statistics = nil
         default:
@@ -1234,16 +1751,25 @@ public final class RemoteSession: Identifiable {
         }
         clipboard.sharedClipboardEnabled = settings.sharedClipboard && !settings.observeOnly
         if settings.curtainOnConnect {
-            Task { [weak self] in
-                // Curtain support is announced a moment after the handshake.
-                for _ in 0..<20 {
-                    guard let self, self.isConnected else { return }
-                    if self.engine.supportsCurtainMode {
-                        self.engine.setCurtainMode(true, message: self.settings.curtainMessage)
-                        return
-                    }
-                    try? await Task.sleep(for: .milliseconds(250))
+            wantedCurtain = settings.curtainMessage
+        }
+    }
+
+    /// Blanks the Mac's own screen on a new connection, when it is to be. The
+    /// curtain is asked for on one connection and is not known to outlast it,
+    /// and that one may have been lost only for a moment.
+    private func drawWantedCurtain() {
+        curtainTask?.cancel()
+        guard let message = wantedCurtain else { return }
+        curtainTask = Task { [weak self] in
+            // Curtain support is announced a moment after the handshake.
+            for _ in 0..<20 {
+                guard let self, self.isConnected, !Task.isCancelled else { return }
+                if self.curtain.isSupported() {
+                    self.curtain.set(true, message)
+                    return
                 }
+                try? await Task.sleep(for: .milliseconds(250))
             }
         }
     }
@@ -1252,13 +1778,27 @@ public final class RemoteSession: Identifiable {
 
     /// Applies edited settings. Changes that alter the handshake reconnect
     /// the session; everything else takes effect immediately.
-    public func apply(_ newSettings: ConnectionSettings) {
+    ///
+    /// What was changed is changed in the library as well, and only that:
+    /// the computer may have been edited there with the session open.
+    ///
+    /// - Parameter keepsChange: False for a change that is for this session
+    ///   only, or that comes from the library.
+    public func apply(_ newSettings: ConnectionSettings, keepsChange: Bool = true) {
         let old = computer.settings
         guard newSettings != old else { return }
         let wasInForce = settings
+        #if os(iOS)
+        // End any contacts while the session still accepts input.
+        let next = devicePosture.map { newSettings.overlaid(for: $0) } ?? newSettings
+        if next.observeOnly || !next.usesNativeTouch || next.touchInput != .touch || next.displays != .single {
+            canvasBridge.canvas?.cancelFingers()
+        }
+        #endif
         computer.settings = newSettings
-        if isSaved, persistsSettings {
-            library.update(computer.id) { $0.settings = newSettings }
+        if keepsChange, isSaved, persistsSettings {
+            library.update(computer.id) { $0.settings = $0.settings.changed(from: old, to: newSettings) }
+            librarySettings = librarySettings.changed(from: old, to: newSettings)
         }
         viewport.scaling = newSettings.scaling
         requestedQuality = newSettings.quality
@@ -1274,14 +1814,19 @@ public final class RemoteSession: Identifiable {
         // VNC server is simply asked for another size.
         let resizesInPlace = !computer.kind.isApple
         let needsReconnect = newSettings.quality != old.quality
+            || newSettings.requestsHDR != old.requestsHDR
             // The Remote Desktop driver is told how keys go when it starts,
-            // and Windows takes its look only as a session is connected to.
+            // and Windows takes its look, and where the sound is, only as a
+            // session is connected to.
             || (computer.remoteProtocol == .rdp && newSettings.keyboardInput != old.keyboardInput)
             || (computer.remoteProtocol == .rdp && newSettings.windowsLook != old.windowsLook)
+            || (computer.remoteProtocol == .rdp && newSettings.windowsSound != old.windowsSound)
+            || (computer.remoteProtocol == .rdp && newSettings.windowsMicrophone != old.windowsMicrophone)
             || (newSettings.resolution != old.resolution && !resizesInPlace)
             || newSettings.displays != old.displays
             // The display One Display shows is chosen as the session starts.
-            || (newSettings.displays == .single && newSettings.quality != .highPerformance
+            || (newSettings.displays == .single
+                && (newSettings.quality != .highPerformance || isWithoutHighPerformance)
                 && newSettings.preferredDisplayID != old.preferredDisplayID)
             || newSettings.colorDepth != old.colorDepth
             || newSettings.cursor != old.cursor
@@ -1289,14 +1834,17 @@ public final class RemoteSession: Identifiable {
             || newSettings.syncVideoToAudio != old.syncVideoToAudio
             || newSettings.frameRate != old.frameRate
         if needsReconnect, isConnected {
-            var configuration = sessionConfiguration()
-            // The tunnel, if there is one, carries the new connection too.
-            configuration.transportProvider = engine.configuration.transportProvider
-            engine.reconnect(with: configuration)
-            requestDisplaySize()
+            // Chosen with none left for today, which is said in the session
+            // that then goes on without.
+            if newSettings.quality != old.quality, isOverTheAllowance { lostHighPerformance = true }
+            reconnect()
         } else {
             engine.configuration.promptForLoginPasswordAtLoginWindow =
                 newSettings.offerPasswordAtLoginWindow
+            if newSettings.windowsSound != old.windowsSound
+                || newSettings.windowsMicrophone != old.windowsMicrophone {
+                giveDevicesToDemo()
+            }
             if settings.moreSpace != wasInForce.moreSpace {
                 // The same connection, with a desktop of another size.
                 requestDisplaySize()
@@ -1304,6 +1852,9 @@ public final class RemoteSession: Identifiable {
             if resizesInPlace, newSettings.resolution != old.resolution {
                 if newSettings.resolution == .matchWindow {
                     requestDisplaySize()
+                } else if isDemo {
+                    let own = DemoComputer.ownDesktop
+                    engine.requestStandardDesktopSize(own.size, scalePercent: own.scalePercent)
                 } else if let size = desktopSizeAtConnect {
                     // Back to what the desktop was before it was fitted.
                     engine.requestStandardDesktopSize(size, scalePercent: windowsScalePercent(fitted: false))
@@ -1333,10 +1884,15 @@ public final class RemoteSession: Identifiable {
     /// Changes the settings in force, as a session's own controls do, and
     /// keeps each change where the setting came from: a folding phone's
     /// answer for the way it is held, or the computer's own setting.
-    public func update(_ edit: (inout ConnectionSettings) -> Void) {
+    ///
+    /// - Parameter keepsChange: False for a change that is for this session
+    ///   only.
+    public func update(keepsChange: Bool = true, _ edit: (inout ConnectionSettings) -> Void) {
         var inForce = settings
         edit(&inForce)
-        apply(computer.settings.keeping(inForce, madeWhileHeld: devicePosture))
+        apply(
+            computer.settings.keeping(inForce, madeWhileHeld: devicePosture),
+            keepsChange: keepsChange)
     }
 
     /// Adds a quick connection to the library.
@@ -1347,11 +1903,49 @@ public final class RemoteSession: Identifiable {
     public func saveToLibrary() {
         guard !isSaved else { return }
         computer = library.add(computer)
+        librarySettings = computer.settings
         isSaved = true
         library.markConnected(computer.id)
         if let quickCredentials {
             try? credentials.setPassword(quickCredentials.password, for: computer.id)
         }
+        sharedFolders?.setFolders(folders, for: computer.id)
+    }
+
+    // MARK: - Shared folders
+
+    /// Lets the computer use these folders of this device and no others,
+    /// from now on.
+    public func share(_ folders: [SharedFolder]) {
+        guard folders != self.folders else { return }
+        self.folders = folders
+        devices.share(folders)
+        if isSaved, persistsSettings {
+            sharedFolders?.setFolders(folders, for: computer.id)
+        }
+    }
+
+    private func observeDevices() {
+        devicesTasks = [
+            Task { [weak self, problems = devices.folderProblems] in
+                for await problems in problems {
+                    guard let self else { return }
+                    self.folderProblems = problems
+                }
+            },
+            Task { [weak self, uses = devices.audio.microphoneUses] in
+                for await use in uses {
+                    guard let self else { return }
+                    self.microphoneUse = use
+                }
+            },
+        ]
+    }
+
+    /// Closes the microphone to a program on the other computer, or opens it
+    /// again. The program goes on recording, and hears nothing.
+    public func setMicrophoneMuted(_ isMuted: Bool) {
+        devices.audio.isMicrophoneMuted = isMuted
     }
 
     /// Tells the remote computer how much room there is, so a desktop that
@@ -1447,6 +2041,11 @@ public final class RemoteSession: Identifiable {
     /// a client resize its desktop, and never to a Mac.
     private func requestStandardDesktopSize() {
         guard !computer.kind.isApple, settings.resolution == .matchWindow else { return }
+        if isDemo {
+            guard let desktop = demoDesktop else { return }
+            engine.requestStandardDesktopSize(desktop.size, scalePercent: desktop.scalePercent)
+            return
+        }
         if computer.remoteProtocol == .rdp {
             // Windows may be given every pixel of the screen, and draws at
             // the scale chosen for it.
@@ -1458,6 +2057,15 @@ public final class RemoteSession: Identifiable {
         guard let size = StandardDesktop.size(
             fitting: lastViewSize, minimum: settings.minimumDesktopSize) else { return }
         engine.requestStandardDesktopSize(size)
+    }
+
+    /// The demo computer's desktop, made to fit the view. It is drawn for
+    /// the screen it is on, so it can be as small as a phone and be read.
+    private var demoDesktop: (size: CGSize, scalePercent: Int)? {
+        guard settings.resolution == .matchWindow else { return nil }
+        return DemoComputer.desktop(
+            fitting: lastViewSize, displayScale: lastDisplayScale,
+            minimum: settings.moreSpace ? settings.minimumDesktopSize : .zero)
     }
 
     /// Finds out whether the Mac made the desktop it was asked for.
@@ -1525,7 +2133,12 @@ public final class RemoteSession: Identifiable {
     /// A point of the picture as the server counts it: in the display it is
     /// in, then from the corner of the server's whole desktop.
     private func wirePoint(_ point: CGPoint) -> (x: UInt16, y: UInt16) {
-        let remote = arrangement.remotePoint(for: point)
+        // A button release can reuse a point from before the desktop shrank.
+        // Keep it on a pixel of the current picture before adding any display offset.
+        let layout = arrangement
+        let remote = layout.remotePoint(for: CGPoint(
+            x: max(0, min(point.x, layout.size.width - 1)),
+            y: max(0, min(point.y, layout.size.height - 1))))
         let origin = remoteOrigin
         return (
             UInt16(clamping: Int((remote.x + origin.x).rounded(.down))),
@@ -2017,18 +2630,46 @@ public final class RemoteSession: Identifiable {
     public var supportsCurtain: Bool { engine.supportsCurtainMode }
     public var isCurtained: Bool { engine.isCurtained }
 
+    /// The curtain as the engine works it. Tests have a server that is not a
+    /// Mac and has none.
+    struct Curtain {
+        var isSupported: () -> Bool
+        var set: (_ isDrawn: Bool, _ message: String) -> Void
+    }
+
+    @ObservationIgnored lazy var curtain = Curtain(
+        isSupported: { [engine] in engine.supportsCurtainMode },
+        set: { [engine] in engine.setCurtainMode($0, message: $1) })
+    @ObservationIgnored private var curtainTask: Task<Void, Never>?
+    /// The note on the curtain, for as long as the Mac's screen is to stay
+    /// blank.
+    @ObservationIgnored private var wantedCurtain: String?
+
     public func setCurtain(_ enabled: Bool, message: String? = nil) {
-        engine.setCurtainMode(enabled, message: message ?? settings.curtainMessage)
+        let message = message ?? settings.curtainMessage
+        curtainTask?.cancel()
+        wantedCurtain = enabled ? message : nil
+        curtain.set(enabled, message)
     }
 
     /// The remote screen as an image.
     public func screenshot() -> CGImage? {
-        engine.snapshotImage()
+        if engine.isHighPerformanceMode, engine.activeVideoDisplayCount == 1,
+           let hdr = engine.videoBandRenderer.hdrScreenshotImage() {
+            return HDRDesktopImage.render(hdr)
+        }
+        return engine.snapshotImage()
     }
 
     private func savePreviewIfWanted() {
-        guard isSaved, appSettings.savesSessionPreviews, let image = screenshot() else { return }
-        previews.save(image, for: computer.id)
+        // It may have been deleted on another device with the session open.
+        guard isSaved, library.computer(computer.id) != nil, appSettings.savesSessionPreviews else { return }
+        if engine.isHighPerformanceMode, engine.activeVideoDisplayCount == 1,
+           let hdr = engine.videoBandRenderer.hdrPreviewImage() {
+            previews.saveHDR(hdr, for: computer.id)
+        } else if let image = screenshot() {
+            previews.save(image, for: computer.id)
+        }
     }
 
     // MARK: - Statistics
@@ -2092,10 +2733,30 @@ public final class RemoteSession: Identifiable {
             queueDelayMilliseconds: raw.transport.queueDelayMilliseconds,
             bandwidthEstimateKbps: raw.transport.bandwidthEstimateKbps,
             uptime: raw.transport.connectionUptime,
-            encryption: computer.ssh.isEnabled
+            // Nothing of the demo goes over a network.
+            encryption: isDemo ? nil : computer.ssh.isEnabled
                 ? String(localized: "SSH tunnel")
                 : Self.describe(engine.negotiatedContentEncryption),
-            usesHardwareDecoder: raw.usesHardwareVideoDecoder)
+            usesHardwareDecoder: raw.usesHardwareVideoDecoder,
+            dynamicRange: videoDynamicRange)
+    }
+
+    private var videoDynamicRange: String? {
+        guard engine.isHighPerformanceMode else { return nil }
+        let renderer = engine.videoBandRenderer
+        guard renderer.presentedPicture != nil else { return nil }
+        guard renderer.receivingHDR else { return "SDR" }
+        guard renderer.presentingHDR else { return "PQ · AV" }
+        #if os(iOS)
+        if let screen = canvasBridge.canvas?.window?.windowScene?.screen {
+            return String(format: "PQ · Metal · %.1f×", Double(screen.currentEDRHeadroom))
+        }
+        #elseif os(macOS)
+        if let screen = renderer.presentationWindow?.screen {
+            return String(format: "PQ · Metal · %.1f×", screen.maximumExtendedDynamicRangeColorComponentValue)
+        }
+        #endif
+        return "PQ · Metal"
     }
 
     // MARK: - Files dragged to and from a Mac
@@ -2243,7 +2904,9 @@ public final class RemoteSession: Identifiable {
         return trimmed.isEmpty ? "OpenScreens" : trimmed
     }
 
-    static func configuration(for computer: Computer) -> VNCConfiguration {
+    static func configuration(
+        for computer: Computer, devices: RDPSessionDevices = RDPSessionDevices(), demo: DemoSession? = nil
+    ) -> VNCConfiguration {
         let settings = computer.settings
         let quality: VNCConfiguration.VideoQualityMode = switch settings.quality {
         case .highPerformance: .adaptive
@@ -2274,6 +2937,7 @@ public final class RemoteSession: Identifiable {
         configuration.preferredDisplayID = settings.preferredDisplayID
         // What the remote Mac lists the displays it creates as.
         configuration.virtualDisplayName = "OpenScreens Display"
+        configuration.requestsHDR = computer.kind.isApple && settings.requestsHDR
         // And what it calls this device when it asks whoever is at it to
         // share their screen.
         configuration.viewerName = viewerName
@@ -2294,7 +2958,16 @@ public final class RemoteSession: Identifiable {
                 scalePercent: settings.windowsScale,
                 keysByPosition: settings.keyboardInput == .keystrokes,
                 clipboard: true,
-                look: settings.windowsLook))
+                look: settings.windowsLook,
+                sound: settings.windowsSound,
+                microphone: settings.windowsMicrophone), devices: devices)
+        }
+        if let demo {
+            // The same goes for a desktop that this app draws.
+            configuration.displaySizingMode = .remoteDisplay
+            configuration.enableRemoteAudio = false
+            configuration.cursorRendering = .client
+            configuration.foreignSession = demo.factory
         }
         return configuration
     }
@@ -2390,6 +3063,7 @@ public struct SessionStatistics: Equatable, Sendable {
     /// Whether this device decodes the video in hardware; nil when there is
     /// no video stream or that is not known.
     public var usesHardwareDecoder: Bool?
+    public var dynamicRange: String? = nil
 }
 
 /// Carries fractional scroll distance from one sample to the next so slow
@@ -2426,5 +3100,76 @@ private nonisolated final class TunnelFailure: @unchecked Sendable {
             defer { error = nil }
             return error
         }
+    }
+}
+
+// MARK: - High Performance by the day
+
+extension Computer {
+    /// Whether High Performance can be had with this computer, as far as is
+    /// known without a session: it is a Mac, nothing it is reached through
+    /// keeps it out, and it has not turned out to have none.
+    func mayHaveHighPerformance(as settings: AppSettings) -> Bool {
+        remoteProtocol == .vnc && !ssh.isEnabled && kind.isApple
+            && !settings.computersWithoutHighPerformance.contains(id)
+    }
+}
+
+extension RemoteSession: HighPerformanceUser {
+    /// A session that is paused out of sight shows nothing, and neither does
+    /// one in a window that was closed.
+    var showsHighPerformance: Bool {
+        isConnected && hasHighPerformanceNow && !isPausedOutOfSight
+            && (isWindowOnScreen || isInPictureInPicture)
+    }
+
+    private var hasHighPerformanceNow: Bool {
+        #if DEBUG
+        if StandInProStore.pretendsHighPerformance, chosenQuality == .highPerformance, canHaveHighPerformance {
+            return true
+        }
+        #endif
+        return engine.isHighPerformanceMode
+    }
+
+    func goOnWithoutHighPerformance() {
+        hasShownHighPerformance = true
+        remember(hasHighPerformance: true)
+        if hasOwnSession {
+            remember(ownSession: true)
+            endWithHighPerformance()
+            return
+        }
+        // Connects again with what there is left, which is Standard.
+        lostHighPerformance = true
+        reconnect()
+    }
+
+    /// Ends the session where going on would turn the user's own desktop
+    /// into somebody else's screen, with whatever is typed going there.
+    private func endWithHighPerformance() {
+        guard !endedWithHighPerformance else { return }
+        endedWithHighPerformance = true
+        // One that has failed is over already, and keeps what it was signed
+        // in with for whoever tries again.
+        guard isConnected else { return }
+        releaseHardwareKeys()
+        if let lockKeys {
+            _ = lockAndDisconnect(lockKeys)
+        } else {
+            engine.disconnect()
+        }
+    }
+
+    func acknowledgeLostHighPerformance() {
+        lostHighPerformance = false
+    }
+
+    var goesOnWithoutHighPerformance: Bool { isConnected && isWithoutHighPerformance }
+
+    func takeUpHighPerformanceAgain() {
+        // One that is not connected finds out once it is.
+        guard isWithoutHighPerformance, isConnected, !isOverTheAllowance, !leavesItToTheUser else { return }
+        reconnect()
     }
 }

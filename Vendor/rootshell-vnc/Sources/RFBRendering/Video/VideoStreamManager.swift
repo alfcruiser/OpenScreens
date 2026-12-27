@@ -154,6 +154,7 @@ public final class VideoStreamManager: @unchecked Sendable {
     /// Puts the current decoder's pictures back in the order they were
     /// given in. Replaced with the decoder.
     private var decodedFrameOrderer: DecodedFrameOrderer?
+    private var arrivedPictureCount: UInt64 = 0
     private var submittedFrameCount: UInt64 = 0
     private var decoderOutputCount: UInt64 = 0
     private var lastSubmissionNanos: UInt64 = 0
@@ -251,6 +252,11 @@ public final class VideoStreamManager: @unchecked Sendable {
     /// wedged decoder by checking whether submissions continue without output.
     public struct DecodeProgress: Sendable, Equatable {
         public let streamGeneration: UInt64
+        /// Pictures that came whole, or bands of them in a stream of
+        /// several, whether or not anything could be made of them. When this
+        /// goes on and ``decoderOutputCount`` does not, what comes is made
+        /// from pictures that are not there.
+        public let arrivedPictureCount: UInt64
         public let submittedFrameCount: UInt64
         public let decoderOutputCount: UInt64
         public let lastSubmissionNanos: UInt64
@@ -262,6 +268,7 @@ public final class VideoStreamManager: @unchecked Sendable {
         defer { lock.unlock() }
         return DecodeProgress(
             streamGeneration: streamGeneration,
+            arrivedPictureCount: arrivedPictureCount,
             submittedFrameCount: submittedFrameCount,
             decoderOutputCount: decoderOutputCount,
             lastSubmissionNanos: lastSubmissionNanos,
@@ -414,6 +421,10 @@ public final class VideoStreamManager: @unchecked Sendable {
         demuxer = RTPDemuxer(
             usesDecodingOrderNumbers: self.usesDecodingOrderNumbers)
         presentationTimeline.reset()
+        // The new decoder has none of the pictures the old one had, and the
+        // ordinals its pictures are timed by start again.
+        referenceTracker.reset()
+        timestampsByOrdinal.removeAll(keepingCapacity: true)
         pendingVPS = nil
         pendingSPS = nil
         pendingPPS = nil
@@ -506,6 +517,7 @@ public final class VideoStreamManager: @unchecked Sendable {
                 case 34: handleParameterSet(nalUnit: unit.nal, type: .pps)
                 case 0...31:
                     if usesDecodingOrderNumbers {
+                        noteArrivedPicture()
                         orderedVCL.append(contentsOf:
                             enqueueAndDrainReorder([unit]).orderedAccessUnits)
                     } else {
@@ -515,6 +527,7 @@ public final class VideoStreamManager: @unchecked Sendable {
                 }
                 if !usesDecodingOrderNumbers, unit.endOfAccessUnit,
                    let complete = finishSequentialAccessUnit(ssrc: unit.ssrc) {
+                    noteArrivedPicture()
                     orderedVCL.append(complete)
                 }
             }
@@ -951,6 +964,7 @@ public final class VideoStreamManager: @unchecked Sendable {
         frameCallback = nil
         _isActive = false
         presentationTimeline.reset()
+        arrivedPictureCount = 0
         submittedFrameCount = 0
         decoderOutputCount = 0
         lastSubmissionNanos = 0
@@ -1022,6 +1036,12 @@ public final class VideoStreamManager: @unchecked Sendable {
         if earlyVCLBuffer.count < 256 {
             earlyVCLBuffer.append((nals, ssrc, timestamp, don))
         }
+    }
+
+    private func noteArrivedPicture() {
+        lock.lock()
+        arrivedPictureCount &+= 1
+        lock.unlock()
     }
 
     private func recordDecodeSubmission() {
@@ -1157,7 +1177,7 @@ public final class VideoStreamManager: @unchecked Sendable {
     }
 
     private func rebuildDecoderInSession(requireLatchedFailure: Bool) -> Bool {
-        let oldDecoder: HEVCDecoder
+        let oldDecoder: HEVCDecoder?
         let replacement: HEVCDecoder
         let generation: UInt64
         let currentMediaGeneration: UInt64
@@ -1168,7 +1188,6 @@ public final class VideoStreamManager: @unchecked Sendable {
         lock.lock()
         guard _isActive,
               (!requireLatchedFailure || decoderFailureLatch.hasFailed),
-              let currentDecoder = decoder,
               let callback = frameCallback,
               let configuredSPS = pendingSPS,
               let configuredPPS = pendingPPS else {
@@ -1185,7 +1204,9 @@ public final class VideoStreamManager: @unchecked Sendable {
         referenceTracker.reset()
         generation = streamGeneration
         currentMediaGeneration = mediaGeneration
-        oldDecoder = currentDecoder
+        // There is none when the last rebuild did not come about. Taken for a
+        // stream with nothing to rebuild, it was never tried again.
+        oldDecoder = decoder
         replacement = makeDecoder(
             streamGeneration: generation,
             mediaGeneration: currentMediaGeneration,
@@ -1203,7 +1224,7 @@ public final class VideoStreamManager: @unchecked Sendable {
         // VideoToolbox callback thread. It drains late callbacks before the
         // failure latch is cleared, preventing an old generation from poisoning
         // the replacement session.
-        oldDecoder.reset()
+        oldDecoder?.reset()
         do {
             try replacement.updateFormatDescription(sps: sps, pps: pps, vps: vps)
         } catch {
@@ -1528,6 +1549,12 @@ public final class VideoStreamManager: @unchecked Sendable {
         private let maxHoldNanos: UInt64 = 100_000_000
         private var gapTimerGeneration: UInt64 = 0
         private var gapTimerScheduled = false
+        /// Pictures released and not handed over yet, and whether a thread is
+        /// at it. Pictures are released on more than one thread. Each handing
+        /// over its own let a picture overtake the one before it, and the
+        /// older of the two then stayed on the screen until the next.
+        private var released: [(CVPixelBuffer, UInt32, Int64)] = []
+        private var isHandingOver = false
 
         /// - Parameter firstIndex: The ordinal of the first frame this
         ///   decoder is given. A decoder made again in the middle of a stream
@@ -1542,7 +1569,6 @@ public final class VideoStreamManager: @unchecked Sendable {
         func skip(pts: CMTime) {
             guard pts.isValid else { return }
             let index = Int64(pts.value) / Int64(HEVCPresentationTimeline.step)
-            var ready: [(CVPixelBuffer, UInt32, Int64)] = []
 
             lock.lock()
             guard index >= nextIndex else {
@@ -1550,18 +1576,13 @@ public final class VideoStreamManager: @unchecked Sendable {
                 return
             }
             skipped.insert(index)
-            drainLocked(allowGapSkip: false, into: &ready)
+            drainLocked(allowGapSkip: false)
             scheduleGapTimerLockedIfNeeded()
-            lock.unlock()
-
-            for (buffer, source, ordinal) in ready {
-                callback(buffer, source, ordinal)
-            }
+            handOverReleasedAndUnlock()
         }
 
         func submit(pixelBuffer: CVPixelBuffer, pts: CMTime, ssrc: UInt32) {
             let index = Int64(pts.value) / Int64(HEVCPresentationTimeline.step)
-            var ready: [(CVPixelBuffer, UInt32, Int64)] = []
 
             lock.lock()
             if index < nextIndex {
@@ -1569,13 +1590,31 @@ public final class VideoStreamManager: @unchecked Sendable {
                 return
             }
             pending[index] = (pixelBuffer, ssrc)
-            drainLocked(allowGapSkip: pending.count > maxHeld, into: &ready)
+            drainLocked(allowGapSkip: pending.count > maxHeld)
             scheduleGapTimerLockedIfNeeded()
-            lock.unlock()
+            handOverReleasedAndUnlock()
+        }
 
-            for (buffer, source, ordinal) in ready {
-                callback(buffer, source, ordinal)
+        /// Hands the released pictures over in order. A thread that finds
+        /// another at it leaves its pictures to that one. Called with `lock`
+        /// held, which it lets go of: the callback runs outside it.
+        private func handOverReleasedAndUnlock() {
+            guard !isHandingOver else {
+                lock.unlock()
+                return
             }
+            isHandingOver = true
+            while !released.isEmpty {
+                let batch = released
+                released.removeAll()
+                lock.unlock()
+                for (buffer, source, ordinal) in batch {
+                    callback(buffer, source, ordinal)
+                }
+                lock.lock()
+            }
+            isHandingOver = false
+            lock.unlock()
         }
 
         private func scheduleGapTimerLockedIfNeeded() {
@@ -1597,29 +1636,21 @@ public final class VideoStreamManager: @unchecked Sendable {
         }
 
         private func expireGap(generation: UInt64) {
-            var ready: [(CVPixelBuffer, UInt32, Int64)] = []
             lock.lock()
             guard gapTimerScheduled, gapTimerGeneration == generation else {
                 lock.unlock()
                 return
             }
             gapTimerScheduled = false
-            drainLocked(allowGapSkip: true, into: &ready)
+            drainLocked(allowGapSkip: true)
             scheduleGapTimerLockedIfNeeded()
-            lock.unlock()
-
-            for (buffer, source, ordinal) in ready {
-                callback(buffer, source, ordinal)
-            }
+            handOverReleasedAndUnlock()
         }
 
-        private func drainLocked(
-            allowGapSkip: Bool,
-            into ready: inout [(CVPixelBuffer, UInt32, Int64)]
-        ) {
+        private func drainLocked(allowGapSkip: Bool) {
             while true {
                 if let frame = pending.removeValue(forKey: nextIndex) {
-                    ready.append((frame.0, frame.1, nextIndex))
+                    released.append((frame.0, frame.1, nextIndex))
                     nextIndex += 1
                 } else if skipped.remove(nextIndex) != nil {
                     nextIndex += 1

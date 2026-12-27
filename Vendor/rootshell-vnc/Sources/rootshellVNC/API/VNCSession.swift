@@ -377,6 +377,12 @@ struct StandardInitialFramePresentationTracker {
     private var completedInitialFrame = false
     private var trackedSize: CGSize = .zero
 
+    /// Every rectangle is looked at against every area still uncovered. A
+    /// picture is made of rectangles side by side, which leave a few. One of
+    /// thousands with gaps between them would take seconds here, and is shown
+    /// as it is.
+    private static let maximumUncoveredRegions = 4_096
+
     var suppressesPresentation: Bool {
         detectedDCTBootstrap && !completedInitialFrame
     }
@@ -451,6 +457,11 @@ struct StandardInitialFramePresentationTracker {
             guard !coverage.isNull, !coverage.isEmpty else { continue }
             uncoveredRegions = uncoveredRegions.flatMap {
                 Self.subtract(coverage, from: $0)
+            }
+            guard uncoveredRegions.count <= Self.maximumUncoveredRegions else {
+                uncoveredRegions.removeAll()
+                completedInitialFrame = true
+                return true
             }
         }
 
@@ -839,6 +850,10 @@ public final class VNCSession {
     /// The latest rendered framebuffer image, suitable for display.
     public var currentImage: CGImage?
 
+    /// Whether this connection has presented a Standard RFB framebuffer picture
+    /// (either via ``framebufferPresenter`` or ``currentImage``).
+    public private(set) var hasStandardPicture: Bool = false
+
     /// Drag-and-drop file transfer with a Mac.
     public let fileTransfers = VNCFileTransferController()
 
@@ -983,6 +998,14 @@ public final class VNCSession {
     /// ordered as announced by the server (primary first). Standard mode uses
     /// these to present only the number of displays selected by the user.
     private(set) var remoteDisplayRegions: [CGRect] = []
+    /// How many of the displays announced are shown, from the first on. With
+    /// All Displays that is every one of them, while the two the
+    /// configuration counts for it only say that it is more than one.
+    private var shownDisplayCount: Int {
+        configuration.displayMode == .allDisplaysCombined
+            ? max(configuration.displayCount, remoteDisplayRegions.count)
+            : configuration.displayCount
+    }
     /// The remote computer's displays, in the order it announced them.
     /// Empty until it has, and for a server that does not.
     public private(set) var remoteDisplays: [VNCRemoteDisplay] = []
@@ -1232,6 +1255,9 @@ public final class VNCSession {
     /// The desktop size wanted from a conventional VNC server.
     @ObservationIgnored
     private var wantedStandardDesktopSize: StandardDesktopSize?
+    /// The one the present transport has been told of.
+    @ObservationIgnored
+    private var toldStandardDesktopSize: StandardDesktopSize?
     @ObservationIgnored
     private var standardDesktopSizeTask: Task<Void, Never>?
 
@@ -1252,6 +1278,13 @@ public final class VNCSession {
     private var inputGeneration: UInt64 = 0
     @ObservationIgnored
     private var inputQueue = SessionInputQueue()
+    /// What this connection has told the other side is held down.
+    @ObservationIgnored
+    private var heldInput = HeldInput()
+    /// What was held when a connection was lost, to be let go of when it is
+    /// back: it may have been let go of here in between, with nobody to tell.
+    @ObservationIgnored
+    private var heldInputWhenLost = HeldInput()
     private let diagnostics = ConnectionDiagnostics()
     private let logger = VNCLogger(category: "Session")
     /// GPU renderer for the high-performance HEVC screen bands. The
@@ -1357,6 +1390,27 @@ public final class VNCSession {
     private var appliedMediaGeometryGeneration: UInt64 = 0
     @ObservationIgnored
     private var reconnectTask: Task<Void, Never>?
+    /// Counts the connections made or tried, and the closing of them. What
+    /// was begun for one and comes back late can tell that it no longer
+    /// matters.
+    @ObservationIgnored
+    private var connectionAttempt: UInt64 = 0
+    /// How far into the attempts the policy allows the connection that is up
+    /// came. It counts on from there if it is lost again before it settled.
+    @ObservationIgnored
+    private var reconnectAttemptsUsed = 0
+    /// When the connection came up, on the uptime clock.
+    @ObservationIgnored
+    private var connectedSinceNanos: UInt64 = 0
+    /// How long a connection has to last to count as one that came back. A
+    /// server that takes a connection and drops it at once would otherwise be
+    /// dialled for ever, since each success began the count anew.
+    @ObservationIgnored
+    var settledConnectionNanos: UInt64 = 10_000_000_000
+    /// How often the start of a video stream is looked at. Only tests change
+    /// it, which have less time.
+    @ObservationIgnored
+    var videoStartCheckInterval: Duration = .seconds(1)
     @ObservationIgnored
     private var intentionallyDisconnected = false
     @ObservationIgnored
@@ -1384,6 +1438,10 @@ public final class VNCSession {
     /// decodable stream on this connection at all.
     private static let maximumConsecutiveMediaStreamRestarts = 1
     private var consecutiveMediaStreamRestarts = 0
+    /// Asking for the video again, while it lasts. See
+    /// ``replaceStream(of:shownPictures:reason:)``.
+    @ObservationIgnored
+    private var streamReplacementTask: Task<Void, Never>?
 
     /// Set when automatic recovery gave up on purpose rather than running out
     /// of road: a non-retryable error, an exhausted media-bootstrap cap, or a
@@ -1402,6 +1460,12 @@ public final class VNCSession {
     public private(set) var endedByRemoteUser = false
     /// Why the server ended the session, when it said.
     public private(set) var remoteEndReason: String?
+    /// Whether the connection there is, or the last one that was made, is to
+    /// a session of the user's own on a Mac somebody else is using.
+    ///
+    /// Only High Performance has those. A host that goes over to Standard
+    /// shows the console from then on, and with it that person's screen.
+    public internal(set) var isInOwnSession = false
     #if canImport(UIKit)
     @ObservationIgnored
     private var backgroundLifecycleTask: Task<Void, Never>?
@@ -1502,6 +1566,10 @@ public final class VNCSession {
         invalidateInputQueue()
         reconnectTask?.cancel()
         reconnectTask = nil
+        connectionAttempt &+= 1
+        let attempt = connectionAttempt
+        reconnectAttemptsUsed = 0
+        heldInputWhenLost = HeldInput()
         intentionallyDisconnected = false
         hasEstablishedConnection = false
         consecutiveMediaBootstrapReconnects = 0
@@ -1561,27 +1629,24 @@ public final class VNCSession {
         do {
             try await establishTransport(credentials: credentials)
             logger.info("Connection initiated to \(credentials.host):\(credentials.port)")
-        } catch let error as VNCProtocolError {
-            if intentionallyDisconnected {
+        } catch {
+            // Closed in the meantime, and perhaps begun again. The state is
+            // that of whatever came after.
+            guard attempt == connectionAttempt else { throw CancellationError() }
+            // A sign-in that failed leaves a connection open that nothing
+            // will be sent over.
+            closeTransport()
+            guard let error = error as? VNCProtocolError else {
+                let message = error.localizedDescription
+                connectionState = .failed(message)
                 cleanupTransport(clearCredentials: true)
-                connectionState = .disconnected
-                throw CancellationError()
+                throw VNCError.connectionFailed(message)
             }
             connectionState = .failed(error.localizedDescription)
             lastError = error
             diagnostics.lastError = error
             cleanupTransport(clearCredentials: true)
             throw mapProtocolError(error)
-        } catch {
-            if intentionallyDisconnected {
-                cleanupTransport(clearCredentials: true)
-                connectionState = .disconnected
-                throw CancellationError()
-            }
-            let message = error.localizedDescription
-            connectionState = .failed(message)
-            cleanupTransport(clearCredentials: true)
-            throw VNCError.connectionFailed(message)
         }
     }
 
@@ -1592,6 +1657,7 @@ public final class VNCSession {
     public func disconnect() {
         guard connectionState != .idle && connectionState != .disconnected else { return }
 
+        connectionAttempt &+= 1
         intentionallyDisconnected = true
         reconnectTask?.cancel()
         reconnectTask = nil
@@ -1604,14 +1670,15 @@ public final class VNCSession {
         remoteDisplayResizeTask?.cancel()
         remoteDisplayResizeTask = nil
         lastRequestedClientDisplaySize = nil
-        invalidateInputQueue()
+        streamReplacementTask?.cancel()
+        streamReplacementTask = nil
 
-        // Close the transport
-        if let transport = transportSession {
-            Task {
-                await transport.disconnect()
-            }
-        }
+        closeTransport()
+        invalidateInputQueue()
+        heldInputWhenLost = HeldInput()
+        // What was being copied is not going to be, and half a file is
+        // taken away again.
+        fileTransfers.transportDidEnd()
         transportSession = nil
         activeCredentials = nil
         resetAppleLoginPromptState()
@@ -1653,10 +1720,16 @@ public final class VNCSession {
     }
 
     /// Immediately retry after automatic recovery has exhausted its attempts.
-    public func retryConnection() {
+    ///
+    /// - Returns: `true` when the retry was started. What to sign in with is
+    ///   only kept once a connection was established, so a session whose
+    ///   first attempt failed has to be given it again, with
+    ///   ``connect(credentials:)``.
+    @discardableResult
+    public func retryConnection() -> Bool {
         guard reconnectTask == nil,
               activeCredentials != nil,
-              connectionState.canConnect else { return }
+              connectionState.canConnect else { return false }
         intentionallyDisconnected = false
         // A deliberate retry earns a fresh media-recovery budget; otherwise a
         // session parked by `failAfterMediaBootstrapExhausted` would re-trip
@@ -1668,7 +1741,13 @@ public final class VNCSession {
         automaticRecoveryDeclined = false
         endedByRemoteUser = false
         remoteEndReason = nil
+        // High Performance put back into the configuration since it was left
+        // is a new try, and one that can be left for Standard like the first.
+        if configuration.videoQualityMode == .adaptive {
+            highPerformanceFallbackReason = nil
+        }
         scheduleReconnect(immediate: true)
+        return true
     }
 
     /// Reconnect an active session using a replacement configuration while
@@ -1689,6 +1768,9 @@ public final class VNCSession {
 
         self.configuration = configuration
         intentionallyDisconnected = false
+        if configuration.videoQualityMode == .adaptive {
+            highPerformanceFallbackReason = nil
+        }
         // Handshake-level options changed (often precisely to escape a failing
         // video profile), so the media-recovery budget starts over.
         consecutiveMediaBootstrapReconnects = 0
@@ -1696,14 +1778,40 @@ public final class VNCSession {
         automaticRecoveryDeclined = false
         endedByRemoteUser = false
         remoteEndReason = nil
+        // High Performance may be what was chosen again, and it may leave
+        // for Standard again.
+        highPerformanceFallbackReason = nil
 
         // Mirror the proven media-bootstrap recovery path: close the old
         // transport while the reconnect task performs ordered cleanup and
         // establishes a fresh transport with the replacement configuration.
-        let transport = transportSession
-        Task { await transport?.disconnect() }
+        closeTransport()
         scheduleReconnect(immediate: true, minimumAttempts: 1)
         return true
+    }
+
+    /// Closes the connection there is, after letting go of whatever is held
+    /// down on the other side.
+    ///
+    /// Called before what is waiting to be sent is thrown away. A connection
+    /// that does not take the releases in a quarter of a second is closed
+    /// without them.
+    private func closeTransport() {
+        guard let transport = transportSession else { return }
+        let held = heldInput
+        let pump = inputTask
+        invalidateInputQueue()
+        Task {
+            if !held.isEmpty {
+                let letGo = Task {
+                    // What is on its way already goes first.
+                    await pump?.value
+                    await held.release(on: transport)
+                }
+                await letGo.wait(atMost: .milliseconds(250))
+            }
+            await transport.disconnect()
+        }
     }
 
     // MARK: - Input Events
@@ -1789,14 +1897,13 @@ public final class VNCSession {
         logger.info("Sending approved login password input")
         lastLoginPasswordDeliveryNanos = DispatchTime.now().uptimeNanoseconds
 
-        let focusX = UInt16(clamping: framebufferWidth / 2)
-        let focusY = UInt16(clamping: framebufferHeight / 2)
+        let focus = loginPasswordFocusPoint
         // Select All is Command-A on a Mac and Control-A everywhere else;
         // the Windows key and A opens Quick Settings on Windows 11.
         let selectAllModifier = serverUsesAppleModifierConvention
             ? KeyboardInputHandler.keysymSuperL : KeyboardInputHandler.keysymControlL
         sendPasswordInputEvents(Self.loginPasswordFocusInputEvents(
-            x: focusX, y: focusY, selectAllModifier: selectAllModifier)
+            x: focus.x, y: focus.y, selectAllModifier: selectAllModifier)
             + Self.loginPasswordInputEvents(
                 password: password, pacedAsTypedText: pausesBetweenTypedKeys))
     }
@@ -1812,7 +1919,7 @@ public final class VNCSession {
                 enqueueInput(event)
             case .pointer(let buttonMask, let x, let y):
                 sendPointerEvent(buttonMask: buttonMask, x: x, y: y)
-            case .scroll, .gesture, .trackpadGesture, .clipboard, .fileTransfer, .clipboardRequest,
+            case .scroll, .gesture, .directTouch, .trackpadGesture, .clipboard, .fileTransfer, .clipboardRequest,
                  .sharedClipboard, .curtain, .keyboardInputSource:
                 assertionFailure("Unexpected event in login password sequence")
             }
@@ -1976,6 +2083,13 @@ public final class VNCSession {
         }
 
         enqueueInput(.gesture(event))
+    }
+
+    public func sendDirectTouch(_ contact: AppleDirectTouch) {
+        guard connectionState.isConnected, transportSession != nil,
+              serverCapabilities?.supportsServerCommand(AppleServerCapabilities.hidReportCommand) == true
+        else { return }
+        enqueueInput(.directTouch(contact))
     }
 
     /// Send a pinch, a turn, a smart zoom or a Look Up as a Mac's own
@@ -2184,7 +2298,14 @@ public final class VNCSession {
             scalePercent: scalePercent)
         guard wanted != wantedStandardDesktopSize else { return }
         wantedStandardDesktopSize = wanted
-        guard connectionState.isConnected, let transport = transportSession else { return }
+        requestWantedDesktopIfNeeded()
+    }
+
+    private func requestWantedDesktopIfNeeded() {
+        guard connectionState.isConnected, let transport = transportSession,
+              let wanted = wantedStandardDesktopSize,
+              wanted != toldStandardDesktopSize else { return }
+        toldStandardDesktopSize = wanted
         standardDesktopSizeTask?.cancel()
         standardDesktopSizeTask = Task { [weak self, weak transport] in
             do {
@@ -2230,8 +2351,12 @@ public final class VNCSession {
             cancelScheduledLoginPasswordSend()
         }
 
-        guard connectionState.isConnected,
-              let transport = transportSession,
+        requestPreparedDisplayIfNeeded()
+    }
+
+    private func requestPreparedDisplayIfNeeded() {
+        guard connectionState.isConnected, configuration.displaySizingMode == .matchClient,
+              let transport = transportSession, let requested = preparedClientDisplaySize,
               requested != lastRequestedClientDisplaySize else { return }
 
         if isHighPerformanceMode {
@@ -2392,6 +2517,9 @@ public final class VNCSession {
             fileTransfers.updateSupport(
                 upload: await transport.supportsAppleFileUpload,
                 download: await transport.supportsAppleFileDownload)
+            let joinedOwnSession = await transport.joinedOwnSession
+            guard transportSession === transport else { return }
+            isInOwnSession = joinedOwnSession
             await handleServerInit(serverInit)
 
         case .framebufferUpdateDelivery(let delivery):
@@ -2613,9 +2741,13 @@ public final class VNCSession {
         framebuffer = nil
         renderer = nil
         if framebufferWidth > 0, framebufferHeight > 0 {
+            let transport = transportSession
             _ = await applyStandardFramebufferGeometry(
                 width: serverInit.framebufferWidth,
                 height: serverInit.framebufferHeight)
+            // Closed while the picture was being made room for, it is not to
+            // come back to life as connected.
+            guard transportSession === transport else { return }
         } else {
             logger.warning(
                 "ServerInit has deferred framebuffer geometry "
@@ -2624,7 +2756,22 @@ public final class VNCSession {
 
         hasEstablishedConnection = true
         lastError = nil
+        connectedSinceNanos = DispatchTime.now().uptimeNanoseconds
         connectionState = .connected
+        releaseWhatWasHeldWhenLost()
+        // A fold or rotation during authentication may have superseded the
+        // opening request. No further layout pass is guaranteed.
+        requestPreparedDisplayIfNeeded()
+        requestWantedDesktopIfNeeded()
+    }
+
+    /// A key that was down when the connection was lost, and has been let go
+    /// of since, may still be down on the other side.
+    private func releaseWhatWasHeldWhenLost() {
+        let held = heldInputWhenLost
+        heldInputWhenLost = HeldInput()
+        guard !held.isEmpty, let transport = transportSession else { return }
+        Task { await held.release(on: transport) }
     }
 
     /// A zero-sized ServerInit makes Apple's display layout authoritative for
@@ -2733,7 +2880,7 @@ public final class VNCSession {
               !remoteDisplayRegions.isEmpty else { return }
 
         let selectedCount = min(
-            max(1, configuration.displayCount),
+            max(1, shownDisplayCount),
             remoteDisplayRegions.count)
         guard let first = remoteDisplayRegions.first else { return }
         let selected = remoteDisplayRegions.prefix(selectedCount)
@@ -2819,14 +2966,42 @@ public final class VNCSession {
         }
         return normalizedSelectedDisplayRegion(
             remoteDisplayRegions,
-            displayCount: configuration.displayCount,
+            displayCount: shownDisplayCount,
             framebufferSize: CGSize(
                 width: framebufferWidth,
                 height: framebufferHeight))
     }
 
+    /// Whether a Mac takes the positions of the pointer from the top left of
+    /// the one display that is shown, and not of all of them together.
+    ///
+    /// It does from the moment a viewer picks a display, which is how High
+    /// Performance has one of the Mac's own shown. In a Standard session the
+    /// framebuffer then becomes that display. Here it can keep the size of
+    /// the whole desktop, and says nothing about where positions start.
+    private var pointsWithinTheShownDisplay: Bool {
+        isHighPerformanceMode
+            && configuration.displaySizingMode != .matchClient
+            && shownDisplayCount == 1
+    }
+
+    /// What has to be added to a place in the picture to make it the
+    /// position of the pointer that is sent.
+    public var presentedInputOrigin: CGPoint {
+        guard !pointsWithinTheShownDisplay else { return .zero }
+        return presentedFramebufferRegion?.origin ?? .zero
+    }
+
+    /// Where to click for the password field of a Mac's login window.
+    var loginPasswordFocusPoint: (x: UInt16, y: UInt16) {
+        let size = pointsWithinTheShownDisplay
+            ? presentedFramebufferSize
+            : CGSize(width: framebufferWidth, height: framebufferHeight)
+        return (UInt16(clamping: Int(size.width) / 2), UInt16(clamping: Int(size.height) / 2))
+    }
+
     public var presentedFramebufferSize: CGSize {
-        if let leftOverFramebufferPictureSize {
+        if !isHighPerformanceMode, let leftOverFramebufferPictureSize {
             return leftOverFramebufferPictureSize
         }
         return presentedFramebufferRegion?.size ?? CGSize(
@@ -2847,13 +3022,13 @@ public final class VNCSession {
         if configuration.displaySizingMode != .matchClient,
            remoteDisplayRegions.count >= count {
             if count == 1,
-               configuration.displayCount > 1,
-               remoteDisplayRegions.count >= configuration.displayCount {
+               shownDisplayCount > 1,
+               remoteDisplayRegions.count >= shownDisplayCount {
                 // Apple's physical "All Displays" mode is one HEVC stream
                 // whose format is the union of the selected monitor regions.
                 // Present that stream once at the composite aspect ratio.
                 let selected = Array(
-                    remoteDisplayRegions.prefix(configuration.displayCount))
+                    remoteDisplayRegions.prefix(shownDisplayCount))
                 guard let first = selected.first else { return [] }
                 let union = selected.dropFirst().reduce(first) { $0.union($1) }
                 return [CGRect(origin: .zero, size: union.size)]
@@ -3096,10 +3271,10 @@ public final class VNCSession {
                remoteDisplayRegions.indices.contains(index) {
                 if index == 0,
                    activeVideoDisplayCount == 1,
-                   configuration.displayCount > 1,
-                   remoteDisplayRegions.count >= configuration.displayCount {
+                   shownDisplayCount > 1,
+                   remoteDisplayRegions.count >= shownDisplayCount {
                     let selected = remoteDisplayRegions.prefix(
-                        configuration.displayCount)
+                        shownDisplayCount)
                     if let first = selected.first {
                         let union = selected.dropFirst().reduce(first) {
                             $0.union($1)
@@ -3151,7 +3326,8 @@ public final class VNCSession {
     ) async -> Bool {
         let newWidth = Int(width)
         let newHeight = Int(height)
-        guard newWidth > 0, newHeight > 0 else { return false }
+        guard newWidth > 0, newHeight > 0,
+              newWidth * newHeight <= ServerInit.maximumPixelCount else { return false }
         let geometryChanged = newWidth != framebufferWidth
             || newHeight != framebufferHeight
 
@@ -3237,14 +3413,14 @@ public final class VNCSession {
               geometry.height <= Int(UInt16.max) else { return }
         acceptsDeferredAppleDisplayGeometry = false
         if configuration.displaySizingMode != .matchClient,
-           configuration.displayCount > 1,
-           remoteDisplayRegions.count >= configuration.displayCount {
+           shownDisplayCount > 1,
+           remoteDisplayRegions.count >= shownDisplayCount {
             // In Apple's physical All Displays mode the codec raster can stay
             // at the primary encoder size. ScreenConfiguration is the native
             // authority for the combined canvas and pointer coordinates.
             guard let union = normalizedSelectedDisplayRegion(
                 remoteDisplayRegions,
-                displayCount: configuration.displayCount) else { return }
+                displayCount: shownDisplayCount) else { return }
             let width = Int(union.width)
             let height = Int(union.height)
             guard width > 0, height > 0,
@@ -3300,6 +3476,9 @@ public final class VNCSession {
         if willReconnect, !connectionState.isReconnecting {
             connectionState = .reconnecting(attempt: 1, delay: 0)
         }
+        if !heldInput.isEmpty { heldInputWhenLost = heldInput }
+        let lastedNanos = DispatchTime.now().uptimeNanoseconds &- connectedSinceNanos
+        if lastedNanos >= settledConnectionNanos { reconnectAttemptsUsed = 0 }
         cleanupTransport(clearCredentials: intentionallyDisconnected)
 
         // A manual configuration restart or media-bootstrap recovery already
@@ -3362,6 +3541,8 @@ public final class VNCSession {
         eventTask = nil
         remoteDisplayResizeTask?.cancel()
         remoteDisplayResizeTask = nil
+        streamReplacementTask?.cancel()
+        streamReplacementTask = nil
         lastRequestedClientDisplaySize = nil
         invalidateInputQueue()
         fileTransfers.transportDidEnd()
@@ -4202,6 +4383,85 @@ public final class VNCSession {
         consecutiveMediaBootstrapReconnects = 0
     }
 
+    /// Watches one display's pictures for as long as its stream lasts, and
+    /// sets it going again when they come and are not shown.
+    ///
+    /// A still desktop sends no pictures, so silence by itself is no fault.
+    private func watchDecoding(
+        of manager: VideoStreamManager,
+        shownPictures: DecodedBandTracker,
+        streamGeneration: UInt64,
+        coversTheStart: Bool
+    ) {
+        let queue = mediaQueue
+        Task { [weak self, weak manager] in
+            var watch = VideoStreamWatch(coversTheStart: coversTheStart)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, let manager, manager.isStreamActive else { return }
+                let progress = manager.decodeProgress
+                guard progress.streamGeneration == streamGeneration else { return }
+                // Loss recovery can withhold dependent pictures on purpose
+                // until a key frame comes, and an app that has been put away
+                // may not be let decode at all.
+                guard !manager.hasGatedBands, !suspendsDisplayPresentation else {
+                    watch.startAgain()
+                    continue
+                }
+                switch watch.observe(
+                    arrived: progress.arrivedPictureCount,
+                    submitted: progress.submittedFrameCount,
+                    shown: shownPictures.frameCount,
+                    nowNanos: DispatchTime.now().uptimeNanoseconds) {
+                case .none:
+                    break
+                case .rebuildDecoder:
+                    logger.warning("Decode-output stall while compressed frames continue; "
+                        + "rebuilding decoder in media session")
+                    let transport = transportSession
+                    queue.async {
+                        guard manager.recoverDecoderAfterOutputStall() else { return }
+                        Task { await transport?.requestVideoKeyframe() }
+                    }
+                case .askForNewStream:
+                    replaceStream(
+                        of: manager, shownPictures: shownPictures,
+                        reason: "pictures come and none can be shown")
+                }
+            }
+        }
+    }
+
+    /// Asks for the video again on the connection there is, and connects
+    /// again when nothing comes of that.
+    private func replaceStream(
+        of manager: VideoStreamManager,
+        shownPictures: DecodedBandTracker,
+        reason: String
+    ) {
+        // With two displays on one network, both lose their pictures at once.
+        // One new stream serves both.
+        guard connectionState.isConnected, isHighPerformanceMode,
+              reconnectTask == nil, streamReplacementTask == nil else { return }
+        let mediaGeneration = manager.currentMediaGeneration
+        let shownBefore = shownPictures.frameCount
+        streamReplacementTask = Task { [weak self, weak manager] in
+            defer { if !Task.isCancelled { self?.streamReplacementTask = nil } }
+            if self?.requestMediaStreamRestart(reason: reason) == true {
+                for _ in 1...20 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled, let manager, manager.isStreamActive else { return }
+                    // A new stream is watched over by its own watchdog, and
+                    // one that shows pictures again needs none.
+                    if manager.currentMediaGeneration != mediaGeneration
+                        || shownPictures.frameCount > shownBefore { return }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            self?.forceMediaBootstrapReconnect(reason: reason)
+        }
+    }
+
     /// Re-request the media stream on the connection we already have.
     ///
     /// A dead video bootstrap used to go straight to `forceMediaBootstrapReconnect`,
@@ -4245,36 +4505,44 @@ public final class VNCSession {
     /// state the UI offers a Retry button for.
     private func failAfterMediaBootstrapExhausted(reason: String) {
         let attempts = consecutiveMediaBootstrapReconnects
+        let wasOwnSession = isInOwnSession
         logger.error(
             "Video bootstrap failed (\(reason)) after \(attempts) forced "
                 + "reconnects; giving up on automatic recovery")
 
-        // Order matters: cleanup cancels event processing and clears
-        // `transportSession` first, so the retired transport's `.disconnected`
-        // event cannot reach `handleDisconnected` and start the loop again.
-        let transport = transportSession
+        // Cleanup cancels event processing and clears `transportSession`
+        // before the closing gets to run, so the retired transport's
+        // `.disconnected` event cannot reach `handleDisconnected` and start
+        // the loop again.
+        closeTransport()
         cleanupTransport(clearCredentials: false)
-        Task { await transport?.disconnect() }
         // This cap exists to stop a reconnect loop. Reviving it on the next
         // foreground edge would restart the very loop it just broke.
         automaticRecoveryDeclined = true
-        connectionState = .failed(String(
-            localized: "The remote video stream could not start after \(attempts) attempts. Try again, or switch this connection to Standard mode.",
-            bundle: .module))
+        connectionState = .failed(wasOwnSession
+            ? String(
+                localized: "The remote video stream could not start after \(attempts) attempts. Try again. Standard mode would show the screen of whoever is using the Mac, and not your own session.",
+                bundle: .module)
+            : String(
+                localized: "The remote video stream could not start after \(attempts) attempts. Try again, or switch this connection to Standard mode.",
+                bundle: .module))
     }
 
-    private func forceMediaBootstrapReconnect(
+    func forceMediaBootstrapReconnect(
         reason: String,
         retryTilesPerFrame: UInt64? = nil
     ) {
         guard connectionState.isConnected,
               reconnectTask == nil,
-              activeCredentials != nil,
-              configuration.reconnectionPolicy.isEnabled,
+              activeCredentials != nil else { return }
+        guard configuration.reconnectionPolicy.isEnabled,
               configuration.reconnectionPolicy.maximumAttempts > 0 else {
-            logger.error(
-                "Video bootstrap failed (\(reason)) but automatic reconnection "
-                    + "is unavailable; leaving the session as-is")
+            // Not to be reconnected on its own. Left as it was it would be
+            // called connected and stay blank. Standard is tried in the same
+            // session, and without that it ends, with a way to try again.
+            if !fallBackToStandard(reason: "video could not start (\(reason))") {
+                failAfterMediaBootstrapExhausted(reason: reason)
+            }
             return
         }
 
@@ -4323,7 +4591,7 @@ public final class VNCSession {
                 "Retrying Apple media with tilesPerFrame=\(retryTilesPerFrame)")
         }
         logger.error("Video bootstrap failed (\(reason)); reconnecting")
-        Task { await transport?.disconnect() }
+        closeTransport()
         scheduleReconnect(immediate: true)
     }
 
@@ -4345,9 +4613,13 @@ public final class VNCSession {
 
     /// Leave High Performance for this session and reconnect in Standard,
     /// keeping the display sizing. Returns whether the fallback started.
+    ///
+    /// Never from a session of the user's own, which Standard has no equal
+    /// to: it would show the screen of whoever is at the Mac, with what is
+    /// typed going there. That one stays as it is, or fails.
     @discardableResult
     private func fallBackToStandard(reason: String) -> Bool {
-        guard configuration.videoQualityMode == .adaptive,
+        guard configuration.videoQualityMode == .adaptive, !isInOwnSession,
               highPerformanceFallbackReason == nil else { return false }
         var standard = configuration
         standard.videoQualityMode = .standard
@@ -4365,9 +4637,17 @@ public final class VNCSession {
         // A custom transport is built fresh here for every attempt: the
         // reconnect loop lands on this path per retry, and the provider
         // contract requires a usable tunnel each time.
+        let attempt = connectionAttempt
         let customConnection: (any RFBConnection)?
         if let provider = configuration.transportProvider {
-            customConnection = try await provider(credentials.host, credentials.port)
+            let connection = try await provider(credentials.host, credentials.port)
+            guard attempt == connectionAttempt else {
+                // Closed while the tunnel was being built, when there was
+                // nothing here yet to close.
+                await connection.close()
+                throw CancellationError()
+            }
+            customConnection = connection
         } else {
             customConnection = nil
         }
@@ -4389,6 +4669,7 @@ public final class VNCSession {
             requestsVirtualDisplays:
                 configuration.displaySizingMode == .matchClient,
             virtualDisplayName: configuration.virtualDisplayName,
+            requestsHDR: configuration.requestsHDR,
             viewerName: configuration.viewerName,
             appleMediaTilesPerFrameOverride:
                 appleMediaTilesPerFrameOverride,
@@ -4411,6 +4692,7 @@ public final class VNCSession {
                 pointWidth: preparedClientDisplaySize.pointWidth,
                 pointHeight: preparedClientDisplaySize.pointHeight)
         }
+        toldStandardDesktopSize = wantedStandardDesktopSize
         if let wantedStandardDesktopSize {
             try await transport.requestStandardDesktopSize(
                 pixelWidth: wantedStandardDesktopSize.width,
@@ -4457,6 +4739,7 @@ public final class VNCSession {
         // The other protocol sends the pointer's shape; it is drawn here.
         negotiatedCursorRendering = .client
         transportSession = transport
+        toldStandardDesktopSize = wantedStandardDesktopSize
         if let wantedStandardDesktopSize {
             try await transport.requestStandardDesktopSize(
                 pixelWidth: wantedStandardDesktopSize.width,
@@ -4492,6 +4775,9 @@ public final class VNCSession {
         guard reconnectTask == nil, let credentials = activeCredentials else { return }
         let policy = configuration.reconnectionPolicy
         let maximumAttempts = max(policy.maximumAttempts, minimumAttempts)
+        // Asked for, or explained by the app having been suspended: it says
+        // nothing about the server.
+        if immediate { reconnectAttemptsUsed = 0 }
         guard maximumAttempts > 0 else {
             automaticRecoveryDeclined = true
             connectionState = .failed(String(
@@ -4500,14 +4786,16 @@ public final class VNCSession {
             return
         }
 
-        // Attempt 0 is the uncounted one; the policy's own budget is 1...max.
-        let firstAttempt = freeLeadingAttempt ? 0 : 1
+        // Attempt 0 is the uncounted one; the policy's own budget is 1...max,
+        // less what connections that did not last have used of it.
+        let countedAttempts = (1...maximumAttempts).dropFirst(reconnectAttemptsUsed)
+        let attempts = (freeLeadingAttempt ? [0] : []) + countedAttempts
 
         reconnectTask = Task { [weak self] in
             guard let self else { return }
             defer { self.reconnectTask = nil }
 
-            for attempt in firstAttempt...maximumAttempts {
+            for attempt in attempts {
                 guard !Task.isCancelled, !self.intentionallyDisconnected else { return }
                 let isUncountedAttempt = attempt == 0
                 let delay = isUncountedAttempt || (immediate && attempt == 1)
@@ -4541,6 +4829,8 @@ public final class VNCSession {
                     }
                     try Task.checkCancellation()
                     self.cleanupTransport(clearCredentials: false)
+                    self.connectionAttempt &+= 1
+                    self.reconnectAttemptsUsed = max(self.reconnectAttemptsUsed, attempt)
                     try await self.establishTransport(credentials: credentials)
                     // A connection that came back is not a declined one,
                     // whatever gave up before it.
@@ -4646,6 +4936,7 @@ public final class VNCSession {
                   self.transportSession === transport,
                   self.connectionState.isConnected,
                   let event = self.inputQueue.dequeue() {
+                self.heldInput.note(event)
                 switch event {
                 case .key, .physicalKey, .pointer:
                     // Drain the whole run of basic key/pointer messages that
@@ -4656,6 +4947,7 @@ public final class VNCSession {
                           let next = self.inputQueue.peek(),
                           let batchable = Self.batchableInputEvent(next) {
                         _ = self.inputQueue.dequeue()
+                        self.heldInput.note(next)
                         batch.append(batchable)
                     }
                     try? await transport.sendInputEvents(batch)
@@ -4664,6 +4956,8 @@ public final class VNCSession {
                         for: .nanoseconds(Int64(clamping: nanoseconds)))
                 case .scroll(let event):
                     try? await transport.sendScrollEvent(event)
+                case .directTouch(let contact):
+                    try? await transport.sendDirectTouch(contact)
                 case .gesture(let event):
                     try? await transport.sendGestureEvent(event)
                 case .trackpadGesture(let gesture):
@@ -4867,6 +5161,7 @@ public final class VNCSession {
                 currentImage = nil
             }
             framebufferPresenter.present(surface)
+            hasStandardPicture = true
             leftOverFramebufferPictureSize = nil
             considerAppleLoginVisionFrame(
                 .pixelBuffer(surface),
@@ -4887,6 +5182,7 @@ public final class VNCSession {
                 }
                 currentImage = image
             }
+            hasStandardPicture = true
             leftOverFramebufferPictureSize = nil
             considerAppleLoginVisionFrame(
                 .image(image),
@@ -4922,6 +5218,7 @@ public final class VNCSession {
         framebufferUpdateDelivery = .requested
         initialFramePresentationTracker.reset()
         standardFramebufferHasPresentablePixels = false
+        hasStandardPicture = false
         deferredFramebufferRects.removeAll(keepingCapacity: true)
         deferredFramebufferBytes = 0
     }
@@ -4936,7 +5233,7 @@ public final class VNCSession {
             return .physicalKey(downFlag: downFlag, key: keysym, keyCode: keyCode)
         case .pointer(let buttonMask, let x, let y):
             return .pointer(buttonMask: buttonMask, x: x, y: y)
-        case .pause, .scroll, .gesture, .trackpadGesture, .clipboard, .fileTransfer, .clipboardRequest,
+        case .pause, .scroll, .gesture, .directTouch, .trackpadGesture, .clipboard, .fileTransfer, .clipboardRequest,
              .sharedClipboard, .curtain, .keyboardInputSource:
             return nil
         }
@@ -4947,6 +5244,7 @@ public final class VNCSession {
         inputTask?.cancel()
         inputTask = nil
         inputQueue.removeAll()
+        heldInput = HeldInput()
     }
 
     #if canImport(UIKit)
@@ -4955,11 +5253,13 @@ public final class VNCSession {
     /// Preserve the live TCP/media session and mark only receive-side ordering
     /// state at both sides of the suspension boundary.
     private func observeApplicationLifecycle() {
+        appMovedToBackground(UIApplication.shared.applicationState == .background)
         backgroundLifecycleTask = Task { @MainActor [weak self] in
             for await _ in NotificationCenter.default.notifications(
                 named: UIApplication.didEnterBackgroundNotification
             ) {
                 guard !Task.isCancelled, let self else { return }
+                appMovedToBackground(true)
                 mediaWasBackgrounded = true
                 switch connectionState {
                 case .connected, .connecting, .reconnecting:
@@ -4975,6 +5275,7 @@ public final class VNCSession {
                 named: UIApplication.willEnterForegroundNotification
             ) {
                 guard !Task.isCancelled, let self else { return }
+                appMovedToBackground(false)
                 guard mediaWasBackgrounded else { continue }
                 mediaWasBackgrounded = false
                 let wasLive = wasLiveWhenBackgrounded
@@ -4986,6 +5287,11 @@ public final class VNCSession {
                 if wasLive { resumeReconnectIfTransportAlreadyLost() }
             }
         }
+    }
+
+    private func appMovedToBackground(_ isInBackground: Bool) {
+        videoBandRenderer.isAppInBackground = isInBackground
+        secondaryVideoBandRenderer.isAppInBackground = isInBackground
     }
 
     /// Attribute the next connection loss to the suspension we just came back
@@ -5086,7 +5392,7 @@ public final class VNCSession {
         configuration.enableProtocolTrace
     }
 
-    private func startVideoStream(offer: AppleMediaStreamOffer) async {
+    func startVideoStream(offer: AppleMediaStreamOffer) async {
         let manager = videoStreamManager ?? VideoStreamManager()
         videoStreamManager = manager
         videoBandRenderer.reset()
@@ -5127,10 +5433,10 @@ public final class VNCSession {
             if index == 0,
                activeVideoDisplayCount == 1,
                configuration.displaySizingMode != .matchClient,
-               configuration.displayCount > 1,
-               remoteDisplayRegions.count >= configuration.displayCount {
+               shownDisplayCount > 1,
+               remoteDisplayRegions.count >= shownDisplayCount {
                 let selected = remoteDisplayRegions.prefix(
-                    configuration.displayCount)
+                    shownDisplayCount)
                 if let first = selected.first {
                     let union = selected.dropFirst().reduce(first) {
                         $0.union($1)
@@ -5265,12 +5571,31 @@ public final class VNCSession {
         if let transport = transportSession {
             let watchdogManager = manager
             let log = logger
+            let checkInterval = videoStartCheckInterval
             Task { [weak self, weak transport, weak watchdogManager, recoveryCoordinator] in
+                // Do not spend the post-answer video arrival budget while the
+                // remote Mac is still configuring its AVC audio/video streams
+                // between message 1 and message 2.
+                for _ in 1...60 {
+                    guard let transport, let m = watchdogManager, m.isStreamActive,
+                          m.decodeProgress.streamGeneration == streamGeneration,
+                          m.currentMediaGeneration == startingMediaGeneration else { return }
+                    if initialTileCount > 0, decodedBands.count >= initialTileCount {
+                        self?.noteMediaBootstrapHealthy()
+                        return
+                    }
+                    guard await transport.isAwaitingAppleMediaAnswer else { break }
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
                 var firAttempts = 0
                 var lastStatus = (decoded: 0, sources: 0)
                 for tick in 1...14 {
-                    try? await Task.sleep(for: .seconds(1))
-                    guard let transport, let m = watchdogManager, m.isStreamActive else { return }
+                    try? await Task.sleep(for: checkInterval)
+                    // A stream that took the place of this one has a watchdog
+                    // of its own, and pictures this one does not see.
+                    guard let transport, let m = watchdogManager, m.isStreamActive,
+                          m.decodeProgress.streamGeneration == streamGeneration,
+                          m.currentMediaGeneration == startingMediaGeneration else { return }
                     // This watchdog owns display zero's decoder. The transport
                     // source count includes every negotiated display, so use
                     // this display's negotiated band count here.
@@ -5372,47 +5697,15 @@ public final class VNCSession {
             }
         }
 
-        // Long-running decode-output watchdog. A static desktop naturally
-        // produces no decode submissions, so silence by itself is not a fault.
-        // If submitted pictures stop producing output, rebuild only the public
-        // decoder and request a fresh intra picture on the existing session.
-        if let transport = transportSession {
-            let watchdogManager = manager
-            let log = logger
-            let recoveryQueue = mediaQueue
-            Task { [weak transport, weak watchdogManager] in
-                var detector = DecodeOutputStallDetector()
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard let transport,
-                          let m = watchdogManager,
-                          m.isStreamActive else { return }
-                    let progress = m.decodeProgress
-                    guard progress.streamGeneration == streamGeneration else { return }
-                    // Loss recovery deliberately withholds dependent compound
-                    // pictures until the base IDR. Rebuilding the decoder here
-                    // races the FIR loop and discards every recovery picture.
-                    if m.hasGatedBands {
-                        detector = DecodeOutputStallDetector()
-                        continue
-                    }
-                    if detector.observe(
-                        submittedFrameCount: progress.submittedFrameCount,
-                        deliveredFrameCount: decodedBands.frameCount,
-                        nowNanos: DispatchTime.now().uptimeNanoseconds
-                    ) {
-                        log.warning("Decode-output stall while compressed frames continue; "
-                            + "rebuilding decoder in media session")
-                        recoveryQueue.async { [transport, m] in
-                            guard m.recoverDecoderAfterOutputStall() else {
-                                return
-                            }
-                            Task { [transport] in
-                                await transport.requestVideoKeyframe()
-                            }
-                        }
-                    }
-                }
+        if transportSession != nil {
+            watchDecoding(
+                of: manager, shownPictures: decodedBands,
+                streamGeneration: streamGeneration, coversTheStart: false)
+            if let secondaryManager, let secondaryDecodedBands {
+                watchDecoding(
+                    of: secondaryManager, shownPictures: secondaryDecodedBands,
+                    streamGeneration: secondaryManager.decodeProgress.streamGeneration,
+                    coversTheStart: true)
             }
         }
 
@@ -5524,39 +5817,24 @@ public final class VNCSession {
         // VideoToolbox can accept a damaged sample synchronously and report its
         // missing-reference failure later. Rebuild it on the serial media queue,
         // retain the last rendered surface, and use native FIR to refresh it.
-        if let transport = transportSession {
-            let recoveryQueue = mediaQueue
-            let recoveryManager = manager
-            manager.onDecoderFailure = { [weak transport, weak recoveryManager] failure in
-                guard let transport, let recoveryManager else { return }
-                // The rebuild is paced by VideoStreamManager's cooldown: a
-                // session rebuilt mid-reference-loss fails every dependent
-                // picture until intra refresh completes, so hammering rebuilds
-                // per failure churned 30+ VT sessions a second. Retry on a
-                // timer instead until either the rebuild lands or the latch
-                // clears with the stream still healthy.
-                Task { [weak transport, weak recoveryManager] in
-                    for attempt in 1...8 {
-                        guard let transport,
-                              let recoveryManager,
-                              recoveryManager.isStreamActive,
-                              recoveryManager.hasLatchedDecoderFailure else { return }
-                        let rebuilt = await withCheckedContinuation { continuation in
-                            recoveryQueue.async {
-                                continuation.resume(
-                                    returning: recoveryManager.recoverDecoderInSession())
-                            }
-                        }
-                        if rebuilt {
-                            await transport.requestVideoKeyframe(ssrc: failure.ssrc)
-                            return
-                        }
-                        try? await Task.sleep(for: .milliseconds(150 * attempt))
-                    }
+        // The rebuild is paced by VideoStreamManager's cooldown: a session
+        // rebuilt mid-reference-loss fails every dependent picture until intra
+        // refresh completes, so hammering rebuilds per failure churned 30+ VT
+        // sessions a second.
+        let decoderQueue = mediaQueue
+        for watched in [manager, secondaryManager].compactMap({ $0 }) {
+            guard let transport = transportSession else {
+                watched.onDecoderFailure = nil
+                continue
+            }
+            watched.onDecoderFailure = { [weak transport, weak watched] failure in
+                Task { [weak transport, weak watched] in
+                    guard let watched,
+                          await VideoStreamRecovery.rebuildFailedDecoder(
+                            of: watched, on: decoderQueue) else { return }
+                    await transport?.requestVideoKeyframe(ssrc: failure.ssrc)
                 }
             }
-        } else {
-            manager.onDecoderFailure = nil
         }
 
         // Fast path for the high-rate video RTP: deliver decrypted packets
@@ -5621,13 +5899,6 @@ public final class VNCSession {
                     await transport.requestVideoKeyframe(ssrc: ssrc)
                 }
             }
-            secondaryManager?.onDecoderFailure = { [weak transport, weak secondaryManager] failure in
-                guard let transport, let secondaryManager else { return }
-                queue.async {
-                    _ = secondaryManager.recoverDecoderInSession()
-                    Task { await transport.requestVideoKeyframe(ssrc: failure.ssrc) }
-                }
-            }
             let generationTransitionKick: @Sendable () -> Void = {
                 [weak self] in
                 let session = self
@@ -5643,7 +5914,7 @@ public final class VNCSession {
             } else {
                 await transport.setAppleMediaSenderClockSink(nil)
             }
-            await transport.setAppleMediaGenerationSink { generation, numberOfTiles in
+            await transport.setAppleMediaGenerationSink { [weak self, weak transport] generation, numberOfTiles in
                 generationTransitionKick()
                 playbackSynchronizer?.reset()
                 videoPacketCoalescer.discardPending()
@@ -5674,6 +5945,26 @@ public final class VNCSession {
                     // this generation live, otherwise the atomic renderer can
                     // retain the old whole-screen frame forever.
                     Task { [weak self, weak transport, weak sinkManager, recoveryCoordinator] in
+                        // A display switch triggers message 1 immediately, but
+                        // `ScreensharingAgent` may need several seconds to
+                        // configure its replacement AVCAudioStream/AVCVideoStream
+                        // before sending message 2 and the first RTP packet.
+                        // Wait for message 2 (bounded to 20 s) so a slow server
+                        // setup is not misclassified as a dead 1-tile profile.
+                        for _ in 1...80 {
+                            guard let transport,
+                                  let manager = sinkManager,
+                                  manager.isStreamActive,
+                                  manager.currentMediaGeneration == generation else { return }
+                            if decodedBands.count >= numberOfTiles {
+                                await MainActor.run { [weak self] in
+                                    self?.noteMediaBootstrapHealthy()
+                                }
+                                return
+                            }
+                            guard await transport.isAwaitingAppleMediaAnswer else { break }
+                            try? await Task.sleep(for: .milliseconds(250))
+                        }
                         for attempt in 1...8 {
                             try? await Task.sleep(for: .seconds(1))
                             guard let transport,
@@ -5969,10 +6260,17 @@ final class DecodedBandTracker: @unchecked Sendable {
 /// Detects a decoder/display wedge from progress counters. The detector is
 /// deliberately ignorant of pixels: it fires only when new compressed access
 /// units are submitted but delivered-frame progress remains unchanged.
+///
+/// They have to have kept coming. A desktop nobody touches sends nothing, and
+/// the last picture before it went quiet may have been one that is never
+/// shown. Counted from there, the next picture was late by all of the time
+/// nothing had happened, and seen on its way to the decoder it was taken for
+/// proof that the decoder had stopped.
 struct DecodeOutputStallDetector {
     private var previousSubmittedFrameCount: UInt64 = 0
     private var previousDeliveredFrameCount: UInt64 = 0
     private var stalledSinceNanos: UInt64?
+    private var lastSubmissionNanos: UInt64 = 0
     private var lastRecoveryNanos: UInt64 = 0
 
     let stallThresholdNanos: UInt64
@@ -6001,7 +6299,9 @@ struct DecodeOutputStallDetector {
             return false
         }
         guard submissionsAdvanced else { return false }
-        guard let stalledSinceNanos else {
+        let cameAfterAPause = nowNanos &- lastSubmissionNanos > stallThresholdNanos
+        lastSubmissionNanos = nowNanos
+        guard let stalledSinceNanos, !cameAfterAPause else {
             self.stalledSinceNanos = nowNanos
             return false
         }

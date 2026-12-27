@@ -79,6 +79,8 @@ public final class RemoteCanvasView: UIView {
     /// Tells the SwiftUI layer when the on-screen keyboard is shown or hidden.
     var onKeyboardVisibilityChange: ((Bool) -> Void)?
 
+    private var innerDisplayLayout = InnerDisplayLayout()
+
     /// Keeps two layouts of the screen from replacing each other without
     /// end. See ``publish(_:)``.
     private var layoutGuard = FlipFlopGuard<SessionChromeLayout>()
@@ -171,10 +173,11 @@ public final class RemoteCanvasView: UIView {
     }
 
     /// Takes keyboard focus as soon as the session is live, so a hardware
-    /// keyboard types into the remote computer without a tap first.
+    /// keyboard types into the remote computer without a tap first. What is
+    /// open over the session keeps it until it is closed.
     private func applyFocus() {
         _ = session.focusRequests
-        guard session.isConnected, window != nil, !isFirstResponder else { return }
+        guard session.isConnected, !session.canvasBridge.isCovered, window != nil, !isFirstResponder else { return }
         becomeFirstResponder()
     }
 
@@ -206,10 +209,13 @@ public final class RemoteCanvasView: UIView {
         if session.viewport.backingScale != scale {
             session.viewport.backingScale = scale
         }
-        publish(chromeLayout())
+        let measured = innerDisplayLayout.resolve(
+            layout: chromeLayout(), size: bounds.size,
+            posture: isOnExternalDisplay ? nil : session.canvasBridge.hingePosture)
+        publish(measured)
         // What was given out, which while two layouts are undoing each
         // other is not the one just worked out.
-        let layout = session.canvasBridge.chromeLayout ?? chromeLayout()
+        let layout = session.canvasBridge.chromeLayout ?? measured
         var insets = layout.pictureInsets
         if session.canvasBridge.deckIsLaptop {
             // Set down like a laptop, the half under the fold is the
@@ -265,12 +271,21 @@ public final class RemoteCanvasView: UIView {
         // status bar manager for the bar's frame from here made it apply a
         // pending change of the bar there and then, in the middle of this
         // layout, and lay the whole window out again.
-        let sensorSide: SessionChromeLayout.Side? = switch window?.windowScene?.effectiveGeometry.interfaceOrientation {
+        let orientation = window?.windowScene?.effectiveGeometry.interfaceOrientation
+        let sensorSide: SessionChromeLayout.Side? = switch orientation {
         // Named for where the home indicator is; the sensors are opposite.
         case .landscapeRight: .left
         case .landscapeLeft: .right
         default: nil
         }
+        let isCover = !isOnExternalDisplay && session.canvasBridge.hingePosture == .folded
+        let occlusions: [CGRect]
+        if #available(iOS 27.1, *), isCover, bounds.width > bounds.height {
+            occlusions = reservedRegions(kind: .occlusion).map(\.frame)
+        } else {
+            occlusions = []
+        }
+        let corners = edgeInsets(for: .safeArea(cornerAdaptation: .vertical))
         return SessionChromeLayout(
             size: bounds.size,
             safeArea: Viewport.Insets(
@@ -278,10 +293,11 @@ public final class RemoteCanvasView: UIView {
                 left: safeAreaInsets.left,
                 bottom: safeAreaInsets.bottom,
                 right: safeAreaInsets.right),
-            // What the system keeps clear so as to stay out of the screen's
-            // rounded corners by moving down rather than in from the sides.
-            cornerTop: edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top,
-            sensorSide: sensorSide)
+            cornerTop: corners.top,
+            cornerBottom: corners.bottom,
+            sensorSide: sensorSide,
+            isUprightCover: orientation == .portrait && isCover,
+            coverOcclusions: occlusions)
     }
 
     private func applyLayout() {
@@ -334,6 +350,8 @@ public final class RemoteCanvasView: UIView {
         videoRefresh.setActive(isVideo && window != nil)
         let primary = engine.videoBandRenderer
         let secondary = engine.secondaryVideoBandRenderer
+        primary.presentationScreen = window?.windowScene?.screen
+        secondary.presentationScreen = primary.presentationScreen
         primary.containerLayer.isHidden = !isVideo
         secondary.containerLayer.isHidden = !isVideo || frames.count < 2
         if isVideo, pictureSize.width > 0, pictureSize.height > 0 {
@@ -553,11 +571,12 @@ public final class RemoteCanvasView: UIView {
             let posture = hinge.map { _ in
                 DevicePosture.resolve(hingeIsClosed: isClosed, hingeIsLaptopLike: isHalfOpen)
             }
+            let postureChanged = bridge.hingePosture != posture
             bridge.hingePosture = posture
             self.session.devicePostureChanged(to: posture)
             // A hinge reports every small movement of a device held in the
             // hand. Only a change of posture is anything to act on.
-            guard bridge.hingeIsPartiallyOpen != isHalfOpen
+            guard postureChanged || bridge.hingeIsPartiallyOpen != isHalfOpen
                 || bridge.hingeIsClosed != isClosed else { return }
             bridge.hingeIsPartiallyOpen = isHalfOpen
             bridge.hingeIsClosed = isClosed
@@ -673,6 +692,8 @@ public final class CanvasBridge {
     public internal(set) var canvasTouches = 0
     /// Whether the trackpad deck is showing under the picture.
     public var isDeckVisible = false
+    /// Whether something is open over the session, which has the keyboard.
+    public internal(set) var isCovered = false
 
     @ObservationIgnored weak var canvas: RemoteCanvasView?
 

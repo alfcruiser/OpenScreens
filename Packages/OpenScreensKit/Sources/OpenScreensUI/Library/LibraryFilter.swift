@@ -7,6 +7,7 @@ public enum LibraryFilter: Hashable, Sendable {
     case favorites
     case recents
     case group(UUID)
+    case groupTag(UUID, String)
     case tag(String)
     /// Computers found on the local network. Not part of the library.
     case nearby
@@ -19,6 +20,12 @@ public enum LibraryFilter: Hashable, Sendable {
         case .favorites: String(localized: "Favorites")
         case .recents: String(localized: "Recents")
         case .group(let id): library.group(id)?.name ?? String(localized: "Group")
+        case .groupTag(let id, let tag):
+            if let name = library.group(id)?.name {
+                "\(name) — #\(tag)"
+            } else {
+                "#\(tag)"
+            }
         case .tag(let tag): "#\(tag)"
         case .nearby: String(localized: "Nearby")
         case .tailscale: "Tailscale"
@@ -31,7 +38,7 @@ public enum LibraryFilter: Hashable, Sendable {
         case .favorites: "star"
         case .recents: "clock"
         case .group: "folder"
-        case .tag: "number"
+        case .groupTag, .tag: "number"
         case .nearby: "dot.radiowaves.left.and.right"
         case .tailscale: "point.3.connected.trianglepath.dotted"
         }
@@ -49,7 +56,14 @@ public enum LibraryFilter: Hashable, Sendable {
         case .favorites: library.favorites
         case .recents: library.recents
         case .group(let id): library.computers(in: id)
-        case .tag(let tag): library.computers.filter { $0.tags.contains(tag) }
+        case .groupTag(let id, let tag):
+            library.computers(in: id).filter {
+                $0.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+            }
+        case .tag(let tag):
+            library.computers.filter {
+                $0.tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+            }
         case .nearby, .tailscale: []
         }
     }
@@ -71,5 +85,20 @@ extension Computer {
             || (username?.localizedCaseInsensitiveContains(needle) ?? false)
             || notes.localizedCaseInsensitiveContains(needle)
             || tags.contains { $0.localizedCaseInsensitiveContains(needle) }
+    }
+}
+
+extension Set<Computer.ID> {
+    /// What is selected of the computers that can be seen: of `computers`,
+    /// those that are not only under tags that are folded up.
+    ///
+    /// The selection outlives a change of section, a search and the folding
+    /// up of a tag. A computer that is out of sight is not to be opened, or
+    /// deleted along with others, because it was selected before.
+    func visible(among computers: [Computer], folded: Set<LibraryTagSection.ID> = []) -> Self {
+        let shown = folded.isEmpty
+            ? computers
+            : LibraryTagSection.group(computers).filter { !folded.contains($0.id) }.flatMap(\.computers)
+        return intersection(shown.map(\.id))
     }
 }

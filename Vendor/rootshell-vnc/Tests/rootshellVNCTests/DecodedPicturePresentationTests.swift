@@ -1,4 +1,6 @@
 import CoreGraphics
+import Metal
+import QuartzCore
 import CoreImage
 import CoreMedia
 import CoreText
@@ -31,6 +33,228 @@ final class DecodedPicturePresentationTests: XCTestCase {
             "The picture handed on has to be the decoder's own, not a copy drawn from it")
         XCTAssertEqual(renderer.directCommitCount, 1)
         XCTAssertEqual(renderer.frameCommitCount, 1)
+    }
+
+    func testPQFramesKeepPrecisionAcrossDirectAndStitchedPresentation() async throws {
+        let picture = try emptyDecodedPicture(width: 64, height: 48,
+            format: kCVPixelFormatType_444YpCbCr10BiPlanarFullRange, saysDisplayP3: true)
+        // Neutral PQ patches at 18, 100, 200 and 1000 nits, plus a thin
+        // 105-nit highlight against desktop white. Each 10-bit
+        // component is stored in the high bits of its 16-bit word.
+        do {
+            XCTAssertEqual(CVPixelBufferLockBaseAddress(picture, []), kCVReturnSuccess)
+            defer { CVPixelBufferUnlockBaseAddress(picture, []) }
+            for plane in 0..<2 {
+                let base = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(picture, plane))
+                let bytes = CVPixelBufferGetBytesPerRowOfPlane(picture, plane)
+                    * CVPixelBufferGetHeightOfPlane(picture, plane)
+                base.initializeMemory(as: UInt16.self, repeating: (plane == 0 ? 769 : 512) << 6, count: bytes / 2)
+                if plane == 0 {
+                    for y in 0..<48 {
+                        let row = base.advanced(by: y * CVPixelBufferGetBytesPerRowOfPlane(picture, 0))
+                        for (index, code) in [UInt16(356), 520, 592].enumerated() {
+                            row.advanced(by: index * 16 * 2)
+                                .initializeMemory(as: UInt16.self, repeating: code << 6, count: 16)
+                        }
+                        row.storeBytes(of: UInt16(525 << 6), toByteOffset: 28 * 2, as: UInt16.self)
+                    }
+                }
+            }
+        }
+        XCTAssertFalse(HEVCDecoder.canPresentDirectly(picture))
+        CVBufferSetAttachment(picture, kCVImageBufferTransferFunctionKey,
+                              kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ, .shouldPropagate)
+        let renderer = VideoBandLayerRenderer()
+        var output: CVPixelBuffer?
+        renderer.onFrameCommitted = { buffer, _ in output = buffer }
+        renderer.setScreenSize(width: 64, height: 48)
+        renderer.setBands([7: picture])
+        XCTAssertTrue(output === picture)
+        XCTAssertTrue(renderer.receivingHDR)
+        let directPreview = try XCTUnwrap(renderer.hdrPreviewImage())
+        let directShot = try XCTUnwrap(renderer.hdrScreenshotImage())
+        if MTLCreateSystemDefaultDevice() != nil {
+            let metal = try XCTUnwrap(renderer.containerLayer.sublayers?.compactMap { $0 as? CAMetalLayer }.first)
+            XCTAssertTrue(renderer.presentingHDR)
+            XCTAssertFalse(metal.isHidden)
+            XCTAssertEqual(metal.pixelFormat, .rgba16Float)
+            XCTAssertEqual(metal.colorspace?.name, CGColorSpace.extendedLinearDisplayP3)
+            #if !os(visionOS)
+            XCTAssertTrue(metal.wantsExtendedDynamicRangeContent)
+            // What is in the drawable is for the display as it is. The
+            // system maps it once more when it is let to, and white with it.
+            XCTAssertNil(metal.edrMetadata)
+            XCTAssertEqual(metal.toneMapMode, .never)
+            #endif
+        }
+        renderer.setScreenSize(width: 64, height: 96)
+        renderer.setBands([7: picture, 8: picture])
+        let stitched = try XCTUnwrap(output)
+        let stitchedPreview = try XCTUnwrap(renderer.hdrPreviewImage())
+        let stitchedShot = try XCTUnwrap(renderer.hdrScreenshotImage())
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3))
+        let context = CIContext(options: [.workingColorSpace: space])
+        for preview in [directPreview, stitchedPreview, directShot, stitchedShot] {
+            for (x, level) in [(8, Float(0.18)), (24, Float(1)), (40, Float(2)), (56, Float(10))] {
+                var pixel = SIMD4<Float>()
+                context.render(preview, toBitmap: &pixel, rowBytes: 16,
+                               bounds: CGRect(x: x, y: 24, width: 1, height: 1),
+                               format: .RGBAf, colorSpace: space)
+                XCTAssertEqual(pixel.x, level, accuracy: level * 0.025)
+            }
+        }
+        let converter = SDRVideoRenderer()
+        for (frame, side) in [(picture, 64), (picture, 48), (picture, 32), (stitched, 72), (stitched, 48)] {
+            let result = await converter.map(frame, maximumDimension: side)
+            let pip = try XCTUnwrap(result)
+            XCTAssertFalse(SDRVideoRenderer.needsMapping(pip))
+            XCTAssertEqual(CVPixelBufferGetPixelFormatType(pip), kCVPixelFormatType_32BGRA)
+            XCTAssertEqual(CVBufferCopyAttachment(pip, kCVImageBufferTransferFunctionKey, nil) as? String,
+                           kCVImageBufferTransferFunction_sRGB as String)
+            XCTAssertEqual(max(CVPixelBufferGetWidth(pip), CVPixelBufferGetHeight(pip)), side)
+            let image = CIImage(cvPixelBuffer: pip)
+            for (fraction, level) in [(0.125, Float(0.18)), (0.375, Float(1)), (0.875, Float(1))] {
+                var pixel = SIMD4<Float>()
+                context.render(image, toBitmap: &pixel, rowBytes: 16,
+                    bounds: CGRect(x: fraction * image.extent.width, y: 12, width: 1, height: 1),
+                    format: .RGBAf, colorSpace: space)
+                XCTAssertEqual(pixel.x, level, accuracy: 0.015, "PiP patch at \(fraction) of \(image.extent)")
+            }
+        }
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(stitched), kCVPixelFormatType_64RGBAHalf)
+        XCTAssertEqual(CVBufferCopyAttachment(stitched, kCVImageBufferTransferFunctionKey, nil) as? String,
+                       kCVImageBufferTransferFunction_Linear as String)
+        if let presenter = HDRVideoPresenter(), let device = presenter.layer.device {
+            let queue = try XCTUnwrap(device.makeCommandQueue())
+            for frame in [picture, stitched] {
+                let height = CVPixelBufferGetHeight(frame)
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .rgba16Float, width: 64, height: height, mipmapped: false)
+                descriptor.storageMode = .shared
+                descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
+                let texture = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+                func check(headroom: Float?, expected: [Float]) throws {
+                    let command = try XCTUnwrap(queue.makeCommandBuffer())
+                    presenter.encode(frame, to: texture, on: command, headroom: headroom)
+                    command.commit()
+                    command.waitUntilCompleted()
+                    XCTAssertEqual(command.status, .completed)
+                    for row in stride(from: 24, to: height, by: 48) {
+                        for (x, level) in zip([8, 27, 28, 29, 40, 56], expected) {
+                            var pixel = SIMD4<UInt16>()
+                            texture.getBytes(&pixel, bytesPerRow: 8,
+                                from: MTLRegionMake2D(x, row, 1, 1), mipmapLevel: 0)
+                            for channel in 0..<3 {
+                                let value = Float(Float16(bitPattern: pixel[channel]))
+                                XCTAssertEqual(value, level, accuracy: level * 0.025)
+                            }
+                        }
+                    }
+                }
+                try check(headroom: nil, expected: [0.18, 1, 1.05, 1, 2, 10])
+                if device.supportsDynamicLibraries {
+                    try check(headroom: 1, expected: [0.18, 1, 1, 1, 1, 1])
+                    try check(headroom: 1.5, expected: [0.18, 1, 1.046, 1, 1.346, 1.5])
+                    try check(headroom: 3.1, expected: [0.18, 1, 1.049, 1, 1.733, 3.1])
+                }
+            }
+        }
+        let sdr = try decodedPicture(width: 64, height: 48, colour: Self.orange)
+        renderer.setBands([7: sdr, 8: sdr])
+        XCTAssertFalse(renderer.receivingHDR)
+        XCTAssertNil(renderer.hdrPreviewImage())
+        XCTAssertNil(renderer.hdrScreenshotImage())
+        let unchanged = await converter.map(sdr, maximumDimension: 48)
+        XCTAssertTrue(unchanged === sdr)
+        XCTAssertFalse(renderer.presentingHDR)
+        XCTAssertFalse(renderer.containerLayer.sublayers?.contains { $0 is CAMetalLayer } ?? false)
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(try XCTUnwrap(output)), kCVPixelFormatType_32BGRA)
+    }
+
+    private func pqPicture(width: Int, height: Int) throws -> CVPixelBuffer {
+        let picture = try emptyDecodedPicture(
+            width: width, height: height,
+            format: kCVPixelFormatType_444YpCbCr10BiPlanarFullRange, saysDisplayP3: true)
+        CVBufferSetAttachment(picture, kCVImageBufferTransferFunctionKey,
+                              kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ, .shouldPropagate)
+        return picture
+    }
+
+    /// A picture that came while the GPU was still at three others was left
+    /// out. Where the desktop went still with it, an older one stayed up.
+    func testAnHDRPictureThatFindsTheGPUBusyIsDrawnAfterwards() async throws {
+        let presenter = try XCTUnwrap(HDRVideoPresenter())
+        var drawn: [CVPixelBuffer] = []
+        presenter.onDraw = { drawn.append($0) }
+        // One at a time.
+        XCTAssertEqual(presenter.inFlight.wait(timeout: .now()), .success)
+        XCTAssertEqual(presenter.inFlight.wait(timeout: .now()), .success)
+        defer { for _ in 0..<2 { presenter.inFlight.signal() } }
+        let pictures = try (0..<3).map { _ in try pqPicture(width: 3840, height: 2160) }
+        for picture in pictures {
+            XCTAssertTrue(presenter.render(picture, at: nil, headroom: 2))
+        }
+        XCTAssertEqual(drawn.count, 1)
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while drawn.count < 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(drawn.count, 2, "the one in between is out of date")
+        XCTAssertTrue(drawn.last === pictures.last)
+        XCTAssertFalse(presenter.dropWaiting())
+    }
+
+    /// Nothing may be drawn while the host has suspended it, and what was
+    /// waiting to be is drawn afterwards.
+    func testAnHDRPictureThatWaitsIsNotDrawnWhileNothingMayBe() async throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil)
+        let renderer = VideoBandLayerRenderer()
+        renderer.setScreenSize(width: 3840, height: 2160)
+        renderer.setBands([7: try pqPicture(width: 3840, height: 2160)])
+        let presenter = try XCTUnwrap(renderer.hdrPresenter)
+        for _ in 0..<3 { XCTAssertEqual(presenter.inFlight.wait(timeout: .now() + 5), .success) }
+        presenter.inFlight.signal()
+        defer { for _ in 0..<2 { presenter.inFlight.signal() } }
+        var drawn: [CVPixelBuffer] = []
+        presenter.onDraw = { drawn.append($0) }
+
+        let pictures = try (0..<2).map { _ in try pqPicture(width: 3840, height: 2160) }
+        for picture in pictures { renderer.setBands([7: picture]) }
+        renderer.setPresentationSuspended(true)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(drawn.count, 1)
+
+        renderer.setPresentationSuspended(false)
+        XCTAssertEqual(drawn.count, 2)
+        XCTAssertTrue(drawn.last === pictures.last)
+    }
+
+    /// iOS turns away what is drawn with the GPU in the background, where a
+    /// Picture in Picture window goes on showing the session.
+    func testAnHDRPictureIsLeftToTheLayerInTheBackgroundAndDrawnInFront() throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil)
+        let renderer = VideoBandLayerRenderer()
+        renderer.setScreenSize(width: 64, height: 48)
+        renderer.setBands([7: try pqPicture(width: 64, height: 48)])
+        XCTAssertTrue(renderer.presentingHDR)
+        var drawn: [CVPixelBuffer] = []
+        try XCTUnwrap(renderer.hdrPresenter).onDraw = { drawn.append($0) }
+
+        renderer.isAppInBackground = true
+        var shown: CVPixelBuffer?
+        renderer.onPicturePresented = { shown = $0 }
+        let picture = try pqPicture(width: 64, height: 48)
+        renderer.setBands([7: picture])
+        XCTAssertTrue(shown === picture)
+        XCTAssertFalse(renderer.presentingHDR)
+        XCTAssertTrue(drawn.isEmpty)
+
+        // The desktop has been still since.
+        renderer.isAppInBackground = false
+        XCTAssertTrue(renderer.presentingHDR)
+        XCTAssertEqual(drawn.count, 1)
+        XCTAssertTrue(drawn.first === picture)
     }
 
     func testEveryPixelFormatTheDecoderHasForEightBitsIsShownAsItIs() throws {
@@ -700,6 +924,11 @@ final class DecodedPicturePresentationTests: XCTestCase {
         VTSessionSetProperty(
             session, key: kVTCompressionPropertyKey_AllowFrameReordering,
             value: kCFBooleanFalse)
+        // Eight bits, as a Mac sends without HDR. Left to itself the encoder
+        // of a simulator makes ten of them.
+        VTSessionSetProperty(
+            session, key: kVTCompressionPropertyKey_ProfileLevel,
+            value: kVTProfileLevel_HEVC_Main_AutoLevel)
 
         let source = try packedPicture(width: width, height: height, colour: Self.orange)
         if saysDisplayP3 {

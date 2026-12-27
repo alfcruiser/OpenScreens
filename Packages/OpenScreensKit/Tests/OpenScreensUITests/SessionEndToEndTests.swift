@@ -61,6 +61,122 @@ struct SessionEndToEndTests {
         return condition()
     }
 
+    @Test func fittedMacWaitsForTheFirstCanvasMeasurement() async throws {
+        let (session, server, model) = try await makeSession {
+            $0.kind = .mac
+            $0.settings.quality = .highPerformance
+            $0.settings.resolution = .matchWindow
+            $0.settings.displays = .single
+        }
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        let start = Task { await session.startWhenCanvasIsReady() }
+        // Let the task reach its first suspension on the main actor.
+        await Task.yield()
+        #expect(session.phase == .idle)
+        let first = CGSize(width: 951, height: 669)
+        session.viewDidResize(to: first, displayScale: 3)
+        await start.value
+        guard case .awaitingCredentials = session.phase else {
+            Issue.record("Expected sign-in after the first canvas measurement, got \(session.phase)")
+            return
+        }
+        #expect(session.lastRequestedViewSize == first)
+    }
+
+    /// The app opened straight into a session has more to do first than one
+    /// that was open already, and Windows made its desktop of any size then.
+    @Test func aDesktopThatIsMadeToFitIsWaitedForLongerThanALayoutTakes() async throws {
+        let (session, server, model) = try await makeSession {
+            $0.kind = .windows
+            $0.remoteProtocol = .rdp
+        }
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        let start = ContinuousClock.now
+        await session.startWhenCanvasIsReady()
+        #expect(ContinuousClock.now - start >= .milliseconds(600))
+        guard case .awaitingCredentials = session.phase else {
+            Issue.record("Expected sign-in without a canvas, got \(session.phase)")
+            return
+        }
+    }
+
+    @Test func cancelledCanvasWaitLeavesStartupToTheNextViewEvenWithoutASize() async throws {
+        let (session, server, model) = try await makeSession {
+            $0.kind = .mac
+            $0.settings.quality = .highPerformance
+            $0.settings.resolution = .matchWindow
+        }
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        let previousView = Task { await session.startWhenCanvasIsReady() }
+        previousView.cancel()
+        await previousView.value
+        #expect(session.phase == .idle)
+
+        // A missing external display must not block sign-in indefinitely.
+        await session.startWhenCanvasIsReady()
+        guard case .awaitingCredentials = session.phase else {
+            Issue.record("Expected sign-in without a canvas, got \(session.phase)")
+            return
+        }
+        #expect(session.lastRequestedViewSize == nil)
+    }
+
+    @Test func activeQualityStaysHighPerformanceWhileAppleMediaNegotiates() {
+        #expect(RemoteSession.resolvedActiveQuality(
+            isHighPerformanceMode: false,
+            videoQualityMode: .adaptive,
+            isConnected: true,
+            isAppleServer: true,
+            hasFallbackReason: false,
+            hasStandardPicture: false
+        ) == .highPerformance)
+
+        #expect(RemoteSession.resolvedActiveQuality(
+            isHighPerformanceMode: false,
+            videoQualityMode: .adaptive,
+            isConnected: true,
+            isAppleServer: true,
+            hasFallbackReason: true,
+            hasStandardPicture: false
+        ) == .standard)
+
+        #expect(RemoteSession.resolvedActiveQuality(
+            isHighPerformanceMode: false,
+            videoQualityMode: .adaptive,
+            isConnected: true,
+            isAppleServer: true,
+            hasFallbackReason: false,
+            hasStandardPicture: true
+        ) == .standard)
+
+        #expect(RemoteSession.resolvedActiveQuality(
+            isHighPerformanceMode: false,
+            videoQualityMode: .adaptive,
+            isConnected: true,
+            isAppleServer: false,
+            hasFallbackReason: false,
+            hasStandardPicture: false
+        ) == .standard)
+
+        #expect(RemoteSession.resolvedActiveQuality(
+            isHighPerformanceMode: true,
+            videoQualityMode: .adaptive,
+            isConnected: true,
+            isAppleServer: true,
+            hasFallbackReason: false,
+            hasStandardPicture: false
+        ) == .highPerformance)
+    }
+
     @Test func connectsAndReceivesThePicture() async throws {
         let (session, server, model) = try await makeSession()
         defer {
@@ -284,6 +400,29 @@ struct SessionEndToEndTests {
             for: .applicationSupportDirectory, in: .userDomainMask).first)
         let onDisk = support.appending(path: "OpenScreens/Previews/\(id.uuidString).jpg")
         #expect(!FileManager.default.fileExists(atPath: onDisk.path))
+    }
+
+    @Test func aButtonReleasedAfterTheDesktopShrinksStaysInsideIt() async throws {
+        let (session, server, model) = try await makeSession()
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        session.start()
+        try #require(await waitUntil { session.phase == .connected })
+
+        // Losing focus releases the button at the last point the canvas saw.
+        let point = CGPoint(x: 300, y: 180)
+        session.pointer(buttons: .left, at: point)
+        try #require(await server.waitForEvents { $0.contains(.pointer(x: 300, y: 180, buttons: 1)) })
+        session.engine.framebufferWidth = 160
+        session.engine.framebufferHeight = 100
+        session.pointer(buttons: [], at: point)
+
+        try #require(await server.waitForEvents { events in
+            events.contains { if case .pointer(_, _, 0) = $0 { true } else { false } }
+        })
+        #expect(server.events.contains(.pointer(x: 159, y: 99, buttons: 0)))
     }
 
     @Test func pointerEventsArriveAtTheSamePixel() async throws {
@@ -801,6 +940,28 @@ struct SessionEndToEndTests {
         server.endSessions(announced: false)
         #expect(await server.waitForEvents(timeout: .seconds(15)) { $0.contains(.connected) })
         #expect(await waitUntil { session.phase == .connected })
+    }
+
+    /// What went wrong with a picture that has not changed since is only set
+    /// right by the whole of it, which a Mac sends as a session begins.
+    @Test func reconnectingStartsAnewInTheSameSession() async throws {
+        let (session, server, model) = try await makeSession()
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        session.reconnect()
+        #expect(session.phase == .idle)
+        session.start()
+        #expect(await waitUntil { session.phase == .connected })
+        #expect(await waitUntil { session.screenshot() != nil })
+        server.clearEvents()
+
+        session.reconnect()
+        #expect(await server.waitForEvents(timeout: .seconds(15)) { $0.contains(.connected) })
+        #expect(await waitUntil { session.phase == .connected })
+        #expect(await waitUntil { session.screenshot() != nil })
+        #expect(model.sessions.sessions.map(\.id) == [session.id])
     }
 
     /// Folding a phone is not an edit to how the computer connects.

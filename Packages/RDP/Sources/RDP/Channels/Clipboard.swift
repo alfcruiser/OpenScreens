@@ -12,8 +12,9 @@ struct ClipboardChannel {
     private var longFormatNames = false
     private var localText: String?
     private var ready = false
-    /// The format asked for last, which the data that comes back is in.
-    private var requested: UInt32?
+    /// The formats asked for, oldest first. The data comes back in that
+    /// order, and does not say what it is in.
+    private var requested: [UInt32] = []
 
     static let unicodeText: UInt32 = 13
     static let text: UInt32 = 1
@@ -42,8 +43,10 @@ struct ClipboardChannel {
     }
 
     /// A message from the server: what to send back, and the server's text
-    /// when this message brought it.
-    mutating func receive(_ message: Data) throws -> (replies: [[UInt8]], text: String?) {
+    /// when this message brought it. Of a text too long to keep, only the
+    /// beginning is there, and none of it is taken: whoever pasted it would
+    /// not know that the rest was missing.
+    mutating func receive(_ message: Data, isCutShort: Bool = false) throws -> (replies: [[UInt8]], text: String?) {
         var r = WireReader(message)
         let type = try r.u16le("a clipboard message")
         let flags = try r.u16le()
@@ -80,7 +83,9 @@ struct ClipboardChannel {
             let formats = try parseFormats(body)
             var replies = [Self.pdu(.formatListResponse, flags: 0x0001)]
             if let format = [Self.unicodeText, Self.text].first(where: formats.contains) {
-                requested = format
+                // A server that never answers is not to fill the memory.
+                if requested.count == 64 { requested.removeFirst() }
+                requested.append(format)
                 replies.append(dataRequest(format))
             }
             return (replies, nil)
@@ -97,9 +102,9 @@ struct ClipboardChannel {
             return ([Self.pdu(.formatDataResponse, flags: 0x0001, data)], nil)
 
         case .formatDataResponse:
-            let format = requested
-            requested = nil
-            guard flags & 0x0001 != 0, let format else { return ([], nil) }
+            guard !requested.isEmpty else { return ([], nil) }
+            let format = requested.removeFirst()
+            guard flags & 0x0001 != 0, !isCutShort else { return ([], nil) }
             let text = format == Self.unicodeText
                 ? String.decodingUTF16LE(body)
                 // CF_TEXT is in the server's ANSI code page; ASCII reads

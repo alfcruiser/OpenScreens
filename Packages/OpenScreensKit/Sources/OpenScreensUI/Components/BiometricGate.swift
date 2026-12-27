@@ -115,6 +115,18 @@ extension AppModel {
     public var isLocked: Bool {
         settings.requiresAuthentication && !lock.isUnlocked
     }
+
+    /// Whether the app is to be locked once it has left the screen. It is
+    /// not while a session runs: whoever leaves one to look something up
+    /// comes back to it.
+    var locksOnceLeft: Bool {
+        settings.requiresAuthentication && sessions.sessions.isEmpty
+    }
+
+    fileprivate func unlockIfNeeded() async {
+        guard isLocked else { return }
+        await lock.unlock()
+    }
 }
 
 /// Covers its content until the device owner has authenticated.
@@ -124,33 +136,43 @@ struct AppLockModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            #if os(macOS)
             .overlay {
                 if model.isLocked {
-                    lockScreen
+                    LockScreen()
                         .transition(.opacity)
                 }
             }
             .animation(.smooth(duration: 0.25), value: model.isLocked)
-            .task { await unlockIfNeeded() }
+            #else
+            // The app switcher shows a window as it was when it left. That
+            // may be long before the last one has, which locks the app.
+            .frontmost(isPresented: model.isLocked, onceLeft: model.locksOnceLeft) {
+                LockScreen()
+                    .environment(model)
+            }
+            #endif
+            .task { await model.unlockIfNeeded() }
             #if os(iOS)
             .onChange(of: scenePhase) { _, phase in
-                switch phase {
-                case .background:
-                    // Lock again once the app has really gone away, not for
-                    // every momentary loss of focus.
-                    if model.settings.requiresAuthentication, model.sessions.sessions.isEmpty {
-                        model.lock.lock()
-                    }
-                case .active:
-                    Task { await unlockIfNeeded() }
-                default:
-                    break
+                if phase == .active {
+                    Task { await model.unlockIfNeeded() }
                 }
+            }
+            .onAppLeave {
+                // Lock again once the app has really gone away, not for
+                // every momentary loss of focus.
+                if model.locksOnceLeft { model.lock.lock() }
             }
             #endif
     }
+}
 
-    private var lockScreen: some View {
+/// What is seen of the app while it is locked.
+private struct LockScreen: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
         ZStack {
             Rectangle()
                 .fill(.regularMaterial)
@@ -162,19 +184,14 @@ struct AppLockModifier: ViewModifier {
                 Text("OpenScreens Is Locked")
                     .font(.title2.weight(.semibold))
                 Button(BiometricGate.unlockTitle) {
-                    Task { await unlockIfNeeded() }
+                    Task { await model.unlockIfNeeded() }
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .controlSize(.large)
                 .disabled(model.lock.isAuthenticating)
             }
             .padding(32)
         }
-    }
-
-    private func unlockIfNeeded() async {
-        guard model.isLocked else { return }
-        await model.lock.unlock()
     }
 }
 

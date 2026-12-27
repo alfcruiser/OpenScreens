@@ -29,6 +29,8 @@ struct ComputerEditor: View {
     @State private var sshPassword = ""
     @State private var sshPasswordEdited = false
     @State private var tagsText: String
+    /// The folders of this device it may use, once they have been looked up.
+    @State private var folders: [SharedFolder] = []
 
     init(request: Request) {
         isNew = request.isNew
@@ -52,11 +54,13 @@ struct ComputerEditor: View {
             Form {
                 computerSection
                 signInSection
-                ConnectionSettingsForm(settings: $draft.settings, kind: draft.kind, remoteProtocol: draft.remoteProtocol)
+                ConnectionSettingsForm(
+                    settings: $draft.settings, kind: draft.kind, remoteProtocol: draft.remoteProtocol, folders: $folders)
                 tunnelSection
                 organizeSection
             }
             .formStyle(.grouped)
+            .onAppear { folders = model.sharedFolders.folders(for: draft.id) }
             .navigationTitle(isNew ? "New Computer" : "Edit Computer")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -81,16 +85,19 @@ struct ComputerEditor: View {
     private var computerSection: some View {
         Section {
             TextField("Name", text: $draft.name, prompt: Text("Optional"))
+                .named("Name")
             TextField("Address", text: $draft.host, prompt: Text("Host name or IP address"))
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .keyboardType(.URL)
                 #endif
+                .named("Address")
             TextField("Port", text: $portText, prompt: Text(verbatim: String(draft.remoteProtocol.defaultPort)))
                 #if os(iOS)
                 .keyboardType(.numberPad)
                 #endif
+                .named("Port")
             Picker("Kind", selection: $draft.kind) {
                 ForEach(ComputerKind.allCases) { kind in
                     Label(kind.title, systemImage: kind.symbolName).tag(kind)
@@ -150,6 +157,7 @@ struct ComputerEditor: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
+                .named("User Name")
             SecureField(
                 "Password",
                 text: Binding(
@@ -160,6 +168,7 @@ struct ComputerEditor: View {
                     }),
                 prompt: Text(storedPasswordPrompt(kind: .screenSharing)))
                 .textContentType(.password)
+                .named("Password")
         } header: {
             Text("Sign In")
         } footer: {
@@ -176,6 +185,7 @@ struct ComputerEditor: View {
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
+                    .named("SSH Server")
                 TextField(
                     "SSH Port",
                     text: Binding(
@@ -184,11 +194,13 @@ struct ComputerEditor: View {
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
+                    .named("SSH Port")
                 TextField("SSH User Name", text: $draft.ssh.username, prompt: Text("Same as above"))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
+                    .named("SSH User Name")
                 Picker("Authentication", selection: $draft.ssh.authentication) {
                     ForEach(SSHAuthentication.allCases) { method in
                         Text(method.title).tag(method)
@@ -204,6 +216,7 @@ struct ComputerEditor: View {
                                 sshPasswordEdited = true
                             }),
                         prompt: Text(storedPasswordPrompt(kind: .ssh)))
+                        .named("SSH Password")
                 } else {
                     SSHKeyPicker(selection: $draft.ssh.keyID)
                 }
@@ -250,17 +263,59 @@ struct ComputerEditor: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
+                .named("Tags")
+            let suggestions = suggestedTags
+            if !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(suggestions, id: \.self) { tag in
+                            let current = Computer.tags(from: tagsText)
+                            let isSelected = current.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+                            Button {
+                                toggleSuggestedTag(tag)
+                            } label: {
+                                Label(tag, systemImage: isSelected ? "checkmark" : "plus")
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.2)) : AnyShapeStyle(.quaternary),
+                                        in: .capsule)
+                                    .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            #if os(macOS)
+            // Waking is the Mac app's: an iPhone or iPad app may not send
+            // to everyone on a network. What a Mac has written here stays.
             TextField("Wake-on-LAN Address", text: Binding(
                 get: { draft.macAddress ?? "" },
                 set: { draft.macAddress = $0.isEmpty ? nil : $0 }),
                 prompt: Text("aa:bb:cc:dd:ee:ff"))
                 .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
+            #endif
             TextField("Notes", text: $draft.notes, axis: .vertical)
                 .lineLimit(2...5)
         }
+    }
+
+    private var suggestedTags: [String] {
+        let available = model.library.availableTags(for: draft)
+        return available.group + available.global
+    }
+
+    private func toggleSuggestedTag(_ tag: String) {
+        var current = Computer.tags(from: tagsText)
+        if current.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+            current.removeAll { $0.caseInsensitiveCompare(tag) == .orderedSame }
+        } else {
+            current.append(tag)
+        }
+        tagsText = current.joined(separator: ", ")
     }
 
     private func storedPasswordPrompt(kind: CredentialStore.Kind) -> LocalizedStringKey {
@@ -283,6 +338,8 @@ struct ComputerEditor: View {
             model.library.update(draft)
             saved = draft
         }
+        model.sharedFolders.setFolders(folders, for: saved.id)
+        model.sessions.session(for: saved.id)?.share(folders)
         if passwordEdited {
             try? model.credentials.setPassword(password, for: saved.id, kind: .screenSharing)
         }

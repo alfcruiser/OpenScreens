@@ -174,10 +174,14 @@ public final class VNCFileTransferController {
         canUpload = upload
         canDownload = download
         // A reconnect's ServerInit is the first moment an upload parked by
-        // `transportDidEnd` has somewhere to go again.
-        if upload {
-            for job in uploads.values where job.awaitingReconnect {
+        // `transportDidEnd` has somewhere to go again, or is known to have
+        // nowhere.
+        for job in uploads.values where job.awaitingReconnect {
+            if upload {
                 startUploadIfReady(job)
+            } else {
+                finishUpload(job.id, state: .failed(String(
+                    localized: "The connection closed.", bundle: .module)))
             }
         }
     }
@@ -1138,6 +1142,8 @@ final class DownloadWriter: @unchecked Sendable {
         var permissions: Int?
         /// Entries this device couldn't recreate.
         var skipped: [String] = []
+        /// Files that stopped before the length the Mac gave for them.
+        var incomplete: [String] = []
         var remainingData: UInt64 = 0
         var remainingResource: UInt64 = 0
         var inflater: RFBZlibStreamInflater?
@@ -1207,6 +1213,13 @@ final class DownloadWriter: @unchecked Sendable {
                     localized: "The Mac couldn't send the item (error \(Int32(bitPattern: status))).",
                     bundle: .module)
             }
+            // The Mac ends such a session like any other, and whoever is told
+            // that the download is complete may delete the original.
+            if !stream.incomplete.isEmpty, stream.error == nil {
+                let names = ListFormatter.localizedString(byJoining: stream.incomplete)
+                stream.error = String(
+                    localized: "The Mac sent only part of \(names).", bundle: .module)
+            }
             if !stream.skipped.isEmpty, stream.error == nil {
                 let names = ListFormatter.localizedString(byJoining: stream.skipped)
                 stream.error = String(
@@ -1214,7 +1227,7 @@ final class DownloadWriter: @unchecked Sendable {
                     bundle: .module)
             }
             // Finished sessions leave `streams`; keep their bytes in the totals.
-            finishedTotal += max(stream.total, stream.written)
+            finishedTotal = finishedTotal.addingUpToMaximum(max(stream.total, stream.written))
             finishedWritten += stream.written
             streams[session] = nil
             reportProgress(force: true)
@@ -1308,6 +1321,10 @@ final class DownloadWriter: @unchecked Sendable {
     }
 
     private func closeFile(_ stream: inout Stream) {
+        if stream.remainingData > 0, let url = stream.fileURL {
+            stream.incomplete.append(url.lastPathComponent)
+        }
+        stream.remainingData = 0
         try? stream.file?.close()
         stream.file = nil
         if let url = stream.fileURL {
@@ -1325,49 +1342,61 @@ final class DownloadWriter: @unchecked Sendable {
         let now = ContinuousClock.now
         if !force, let last = lastProgress, now - last < .milliseconds(100) { return }
         lastProgress = now
-        let total = streams.values.reduce(0) { $0 + $1.total }
-        let written = streams.values.reduce(0) { $0 + $1.written }
-        let event = Event.progress(total: total + finishedTotal, written: written + finishedWritten)
+        let total = streams.values.reduce(finishedTotal) { $0.addingUpToMaximum($1.total) }
+        let written = streams.values.reduce(finishedWritten) { $0 + $1.written }
+        let event = Event.progress(total: total, written: written)
         Task { @MainActor in self.onEvent(event) }
     }
 
     private var finishedTotal: Int64 = 0
     private var finishedWritten: Int64 = 0
 
-    /// Accepts only non-empty relative symlink targets whose standardized
-    /// destination remains inside `root`.
+    /// Whether a link's target is relative and stays inside `root`, whatever
+    /// name the download is kept under.
     ///
-    /// Standardizing reads `..` as a step back along the text, while the
-    /// file system takes it from wherever the name before it leads, and that
-    /// name may be another link of the same download: with `d -> .`,
-    /// `d/..` is the folder above the download. So `..` is taken only at the
-    /// front, where it climbs through the folders this writer made itself.
+    /// The folder is moved out of here with its links as they are, and gets
+    /// another name when there is one like it already. So `..` never climbs
+    /// above `root`, not even to come back in by the name it has here: that
+    /// would then lead into the other folder.
+    ///
+    /// `..` is also taken only at the front, where it climbs through the
+    /// folders this writer made itself. The file system takes it from
+    /// wherever the name before it leads, and that name may be another link
+    /// of the same download: with `d -> .`, `d/..` is the folder above.
     static func isSafeRelativeSymlinkTarget(
         _ target: String,
         in parent: URL,
         within root: URL
     ) -> Bool {
+        // Bytes and not characters, as the file system reads it: a "/" with
+        // a combining mark after it is one character that is not "/".
         guard !target.isEmpty,
-              !target.hasPrefix("/"),
+              target.utf8.first != UInt8(ascii: "/"),
               !target.utf8.contains(0) else {
             return false
         }
+        let rootFolders = URL(fileURLWithPath: root.path).standardizedFileURL.pathComponents
+        let parentFolders = URL(fileURLWithPath: parent.path).standardizedFileURL.pathComponents
+        guard parentFolders.starts(with: rootFolders) else { return false }
+        var depth = parentFolders.count - rootFolders.count
         var passedAName = false
-        for component in target.split(separator: "/") {
-            if component == ".." {
-                if passedAName { return false }
-            } else if component != "." {
+        for component in target.utf8.split(separator: UInt8(ascii: "/")) {
+            if component.elementsEqual("..".utf8) {
+                if passedAName || depth == 0 { return false }
+                depth -= 1
+            } else if !component.elementsEqual(".".utf8) {
                 passedAName = true
             }
         }
-        let parentDir = URL(fileURLWithPath: parent.path, isDirectory: true)
-        var rootPath = URL(fileURLWithPath: root.path, isDirectory: true)
-            .standardizedFileURL.path
-        while rootPath.count > 1, rootPath.hasSuffix("/") {
-            rootPath.removeLast()
-        }
-        let resolvedPath = URL(fileURLWithPath: target, relativeTo: parentDir)
-            .standardizedFileURL.path
-        return resolvedPath == rootPath || resolvedPath.hasPrefix(rootPath + "/")
+        return true
+    }
+}
+
+extension Int64 {
+    /// The sum, or the largest number there is. How much a download comes to
+    /// is what the other side says it is, which can be anything.
+    fileprivate func addingUpToMaximum(_ other: Int64) -> Int64 {
+        let (sum, overflow) = addingReportingOverflow(other)
+        return overflow ? .max : sum
     }
 }

@@ -394,6 +394,56 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(down.isEmpty, "keys left down: \(down)")
     }
 
+    // MARK: - Shortcuts
+
+    /// The simulator is given its keyboard with the first key that is typed,
+    /// which may be lost over that.
+    private func attachKeyboard() async {
+        for _ in 0..<10 {
+            app.typeKey("1", modifierFlags: [])
+            let hasCome = await server.waitForEvents(timeout: .seconds(1)) { $0.contains(.key(keysym: 0x31, isDown: false)) }
+            if hasCome { break }
+        }
+    }
+
+    /// The menus every app is given have shortcuts of their own, Find's among
+    /// them, and UIKit took those before the remote computer heard of them.
+    func testShortcutsOfTheAppsMenusGoToTheRemoteComputer() async throws {
+        _ = try await launch(touch: "touch")
+        await attachKeyboard()
+
+        for (key, flags, expected) in [
+            ("f", .command, ["+ffe3", "+66", "-66", "-ffe3"]),
+            ("g", .command, ["+ffe3", "+67", "-67", "-ffe3"]),
+            ("e", .command, ["+ffe3", "+65", "-65", "-ffe3"]),
+            ("n", .command, ["+ffe3", "+6e", "-6e", "-ffe3"]),
+            // One that UIKit leaves alone, to compare.
+            ("k", .command, ["+ffe3", "+6b", "-6b", "-ffe3"]),
+        ] as [(String, XCUIElement.KeyModifierFlags, [String])] {
+            server.clearEvents()
+            app.typeKey(key, modifierFlags: flags)
+            _ = await server.waitForEvents(timeout: .seconds(3)) { $0.contains(.key(keysym: 0xffe3, isDown: false)) }
+            XCTAssertEqual(keyEvents(), expected, "⌘\(key)")
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// iPadOS acts on ⌘Tab, ⌘Q and ⌘Space itself and tells no app of them.
+    /// With ⌥ in place of ⌘ they are the remote computer's.
+    func testOptionStandsInForCommand() async throws {
+        app.launchEnvironment["OPENSCREENS_COMMAND_STAND_IN"] = "leftOption"
+        _ = try await launch(touch: "touch")
+        await attachKeyboard()
+
+        for (key, keysym) in [(XCUIKeyboardKey.tab.rawValue, "ff09"), ("q", "71"), (" ", "20"), ("h", "68"), ("m", "6d")] {
+            server.clearEvents()
+            app.typeKey(key, modifierFlags: .option)
+            _ = await server.waitForEvents(timeout: .seconds(3)) { $0.contains(.key(keysym: 0xffe3, isDown: false)) }
+            XCTAssertEqual(keyEvents(), ["+ffe3", "+" + keysym, "-" + keysym, "-ffe3"])
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     // MARK: - Leaving
 
     // MARK: - Controls
@@ -432,6 +482,60 @@ final class SessionUITests: XCTestCase {
             XCTAssertTrue(disconnect.isHittable, "the controls went and left no way to bring them back")
             _ = floats
         }
+    }
+
+    /// A session is begun again from its menu, and stays where it is.
+    func testReconnectingStartsAnewOnTheSameScreen() async throws {
+        let canvas = try await launch(touch: "touch")
+        showControls()
+        app.buttons["More"].firstMatch.tap()
+        let reconnect = app.buttons["Reconnect"].firstMatch
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 5), "there is no way to connect again")
+        reconnect.tap()
+
+        let hasReconnected = await server.waitForEvents(timeout: .seconds(15)) { $0.contains(.connected) }
+        XCTAssertTrue(hasReconnected, "the app did not connect again")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10), "the remote screen is gone")
+    }
+
+    /// The controls are gone while a session connects again, and took what
+    /// they had opened with them: a text half written, or files on their way.
+    func testATextBeingWrittenOutlastsAReconnection() async throws {
+        _ = try await launch(touch: "touch")
+        showControls()
+        app.buttons["More"].firstMatch.tap()
+        let typeText = app.buttons["Type Text…"].firstMatch
+        XCTAssertTrue(typeText.waitForExistence(timeout: 5), "there is no way to write a text")
+        typeText.tap()
+        // The remote screen behind the sheet takes text as well.
+        let text = app.textViews.matching(NSPredicate(format: "NOT label BEGINSWITH 'Screen of'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("Ab")
+
+        server.clearEvents()
+        server.endSessions(announced: false)
+        let hasReconnected = await server.waitForEvents(timeout: .seconds(20)) { $0.contains(.connected) }
+        XCTAssertTrue(hasReconnected, "the app did not connect again")
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertTrue(text.exists, "the text went with the connection")
+        // Written on without another tap. What is typed is the sheet's as
+        // long as it is open, and not the remote computer's behind it.
+        app.typeText("c")
+        XCTAssertEqual(text.value as? String, "Abc", "the remote screen took the keyboard: \(keyEvents())")
+
+        app.buttons["Type"].firstMatch.tap()
+        let typed = await server.waitForEvents(timeout: .seconds(10)) {
+            $0.contains(.key(keysym: 0x63, isDown: false))
+        }
+        XCTAssertTrue(typed, "the text never arrived: \(keyEvents())")
+        // With the sheet gone the remote computer has the keyboard again.
+        server.clearEvents()
+        app.typeText("d")
+        let typedOn = await server.waitForEvents(timeout: .seconds(5)) {
+            $0.contains(.key(keysym: 0x64, isDown: false))
+        }
+        XCTAssertTrue(typedOn, "nothing has the keyboard: \(keyEvents())")
     }
 
     func testDisconnectingClosesTheConnection() async throws {

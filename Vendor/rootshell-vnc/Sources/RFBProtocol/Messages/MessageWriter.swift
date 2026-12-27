@@ -7,6 +7,26 @@ public enum MessageWriter: Sendable {
 
     // MARK: - Client → Server messages
 
+    /// Frame an already encoded digitizer report for one server display.
+    /// macOS 27.3 RFBSendHIDReport uses little-endian fields here, unlike
+    /// ordinary RFB. The complete frame must also fit its 16-bit size.
+    public static func writeAppleHIDReport(
+        _ report: Data, displayID: UInt32, capabilities: AppleServerCapabilities
+    ) -> Data? {
+        let command = AppleServerCapabilities.hidReportCommand
+        let headerSize = 20
+        guard capabilities.supportsServerCommand(command), !report.isEmpty,
+              report.count <= Int(UInt16.max) - headerSize else { return nil }
+        var data = Data(count: headerSize)
+        data[0] = command
+        writeUInt16(UInt16(report.count + 16).byteSwapped, into: &data, at: 2)
+        data[4] = 1 // version, followed by eight reserved bytes after the UInt16
+        writeUInt32(displayID.byteSwapped, into: &data, at: 14)
+        writeUInt16(UInt16(report.count).byteSwapped, into: &data, at: 18)
+        data.append(report)
+        return data
+    }
+
     /// Serialize a SetPixelFormat message (type 0).
     ///
     /// Wire layout: [0] [padding×3] [pixel-format×16]  = 20 bytes.
@@ -53,6 +73,39 @@ public enum MessageWriter: Sendable {
         writeUInt16(y, into: &data, at: 4)
         writeUInt16(width, into: &data, at: 6)
         writeUInt16(height, into: &data, at: 8)
+        return data
+    }
+
+    /// Serialize an EnableContinuousUpdates message (type 150).
+    ///
+    /// Wire layout: [150] [enable] [x UInt16] [y UInt16] [width UInt16] [height UInt16] = 10 bytes.
+    public static func writeEnableContinuousUpdates(
+        _ enable: Bool,
+        x: UInt16,
+        y: UInt16,
+        width: UInt16,
+        height: UInt16
+    ) -> Data {
+        var data = Data(count: 10)
+        data[0] = 150
+        data[1] = enable ? 1 : 0
+        writeUInt16(x, into: &data, at: 2)
+        writeUInt16(y, into: &data, at: 4)
+        writeUInt16(width, into: &data, at: 6)
+        writeUInt16(height, into: &data, at: 8)
+        return data
+    }
+
+    /// Serialize a ClientFence message (type 248).
+    ///
+    /// Wire layout: [248] [padding×3] [flags UInt32] [length UInt8] [payload].
+    public static func writeFence(_ fence: Fence) -> Data {
+        var data = Data(count: 1 + Fence.headerSize)
+        data[0] = Fence.messageType
+        writeUInt32(fence.flags, into: &data, at: 4)
+        let payload = fence.payload.prefix(Fence.maximumPayloadSize)
+        data[8] = UInt8(payload.count)
+        data.append(payload)
         return data
     }
 

@@ -317,6 +317,112 @@ struct LibraryDocumentMergeTests {
         #expect(merge(groupOnMac, groupOnPhone) == merge(groupOnPhone, groupOnMac))
     }
 
+    // MARK: What a copy does not say
+
+    private func asWrittenBeforeGroupTags(_ library: LibraryDocument, modifiedAt: Date) throws -> LibraryDocument {
+        func rewritten<Item: Codable>(_ item: Item) throws -> Item {
+            let record = try LibraryDocument.encoder().encode(item)
+            return try LibraryDocument.decoder().decode(
+                Item.self,
+                from: OpenScreensCoreTests.asWrittenBeforeGroupTags(record, modifiedAt: modifiedAt))
+        }
+        return LibraryDocument(
+            computers: try library.computers.map(rewritten), groups: try library.groups.map(rewritten))
+    }
+
+    /// A version from before group tags and native touch leaves both out of
+    /// what it writes. It keeps the date of what it did not change, and puts
+    /// its own on what it did: neither takes away what it does not know.
+    @Test(arguments: [100.0, 50.0])
+    func whatAnOlderVersionLeavesOutIsKept(itsCopyIsFrom age: TimeInterval) throws {
+        var computer = LibraryFixtures.computer("Studio", modifiedAt: ago(100))
+        computer.settings.usesNativeTouch = false
+        computer.settings.prefersHDR = true
+        computer.settings.windowsSound = .remoteComputer
+        computer.settings.windowsMicrophone = true
+        computer.settings.commandStandIn = .rightOption
+        var group = LibraryFixtures.group("Servers", modifiedAt: ago(100))
+        group.tags = ["SQL"]
+        let full = LibraryDocument(computers: [computer], groups: [group])
+        let without = try asWrittenBeforeGroupTags(full, modifiedAt: ago(age))
+        #expect(without.computers.first?.settings.usesNativeTouch == true)
+        #expect(without.computers.first?.settings.prefersHDR == false)
+        #expect(without.computers.first?.settings.windowsSound == .thisDevice)
+        #expect(without.computers.first?.settings.windowsMicrophone == false)
+        #expect(without.computers.first?.settings.commandStandIn == .off)
+        #expect(without.groups.first?.tags == [])
+
+        for merged in bothWays(full, without) {
+            #expect(merged.groups.first?.tags == ["SQL"])
+            #expect(merged.computers.first?.settings.usesNativeTouch == false)
+            #expect(merged.computers.first?.settings.prefersHDR == true)
+            #expect(merged.computers.first?.settings.windowsSound == .remoteComputer)
+            #expect(merged.computers.first?.settings.windowsMicrophone == true)
+            #expect(merged.computers.first?.settings.commandStandIn == .rightOption)
+            // Later than either, so that a version which settles this
+            // another way takes it over instead of putting its own back.
+            #expect(try #require(merged.groups.first).modifiedAt > ago(age))
+            #expect(try #require(merged.computers.first).modifiedAt > ago(age))
+            // Nothing is left to change.
+            #expect(merge(merged, full) == merged)
+            #expect(merge(merged, without) == merged)
+        }
+    }
+
+    /// Turning HDR or the microphone off again is a change like any other,
+    /// and not the same as the copy of a 1.7.1, which says nothing about
+    /// either.
+    @Test(arguments: [\.prefersHDR, \.windowsMicrophone] as [WritableKeyPath<ConnectionSettings, Bool> & Sendable])
+    func whatWasTurnedOffStaysOff(setting: WritableKeyPath<ConnectionSettings, Bool> & Sendable) throws {
+        var computer = LibraryFixtures.computer("Studio", modifiedAt: ago(100))
+        computer.settings[keyPath: setting] = true
+        let on = LibraryDocument(computers: [computer])
+        computer.settings[keyPath: setting] = false
+        computer.modifiedAt = ago(50)
+        let off = LibraryDocument(computers: [computer])
+        computer.name = "Studio Two"
+        let renamed = try LibraryDocument(computers: [LibraryDocument.decoder().decode(
+            Computer.self,
+            from: asWrittenBeforeHDR(LibraryDocument.encoder().encode(computer), modifiedAt: ago(10)))])
+
+        for merged in bothWays(on, off) {
+            #expect(merged.computers.first?.settings[keyPath: setting] == false)
+            for again in bothWays(merged, renamed) {
+                #expect(again.computers.first?.name == "Studio Two")
+                #expect(again.computers.first?.settings[keyPath: setting] == false)
+                // An old copy that turns up late has nothing to fill in.
+                #expect(merge(again, on).computers.first?.settings[keyPath: setting] == false)
+            }
+        }
+        // Where it is still on, a rename with 1.7.1 leaves it on.
+        for merged in bothWays(on, renamed) {
+            #expect(merged.computers.first?.name == "Studio Two")
+            #expect(merged.computers.first?.settings[keyPath: setting] == true)
+        }
+    }
+
+    /// Taking the last tag away is a change like any other, and not the same
+    /// as a copy that says nothing about tags.
+    @Test func tagsThatWereTakenAwayStayAway() throws {
+        var group = LibraryFixtures.group("Servers", modifiedAt: ago(100))
+        group.tags = ["SQL"]
+        let tagged = LibraryDocument(groups: [group])
+        group.tags = []
+        group.modifiedAt = ago(50)
+        let emptied = LibraryDocument(groups: [group])
+        let renamedByAnOlderVersion = try asWrittenBeforeGroupTags(emptied, modifiedAt: ago(10))
+
+        for merged in bothWays(tagged, emptied) {
+            #expect(merged.groups.first?.tags == [])
+            for again in bothWays(merged, renamedByAnOlderVersion) {
+                #expect(again.groups.first?.tags == [])
+                // It is known that there are none, so an old copy that turns
+                // up late has nothing to fill in.
+                #expect(merge(again, tagged).groups.first?.tags == [])
+            }
+        }
+    }
+
     // MARK: Connections
 
     /// Connecting is not an edit and does not touch `modifiedAt`, so the

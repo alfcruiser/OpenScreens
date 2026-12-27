@@ -1,5 +1,6 @@
 import XCTest
 import CoreGraphics
+import Darwin
 import RFBProtocol
 import RFBTransport
 @testable import rootshellVNC
@@ -1150,6 +1151,53 @@ final class VNCConfigurationTransportTests: XCTestCase {
     }
 
     @MainActor
+    func testHighPerformanceCanFallBackAgainAfterAnAcceptedReconnect() async throws {
+        let recorder = SuccessfulProviderRecorder()
+        let configuration = VNCConfiguration(
+            videoQualityMode: .adaptive,
+            reconnectionPolicy: VNCReconnectionPolicy(isEnabled: false),
+            transportProvider: { recorder.makeConnection(host: $0, port: $1) },
+            datagramProvider: { _, _, _ in throw VNCProtocolError.ioError("UDP unavailable") })
+        let session = VNCSession(configuration: configuration)
+        defer { session.disconnect() }
+        try await session.connect(credentials: VNCCredentials(
+            host: "video.test", port: 5900, password: ""))
+
+        // AVC message 1 offers a UDP port. Opening it fails on both attempts.
+        var message = Data(repeating: 0, count: 36)
+        message[1] = 1 // version
+        message[3] = 1 // message type
+        message[14] = 0x17 // video port 5900
+        message[15] = 0x0c
+        var offer = Data([0, 0, 0, 1])
+        offer.append(Self.rectangleHeader(
+            x: 0, y: 0, width: 0, height: 0, encoding: Encoding.appleH264.rawValue))
+        offer.append(contentsOf: Self.bigEndianBytes(UInt16(message.count)))
+        offer.append(message)
+
+        func expectFallback(onConnection number: Int) async throws {
+            let connected = await waitUntil {
+                recorder.recorded.count == number && session.connectionState.isConnected
+            }
+            XCTAssertTrue(connected)
+            XCTAssertEqual(session.configuration.videoQualityMode, .adaptive)
+            XCTAssertNil(session.highPerformanceFallbackReason)
+            let connection = try XCTUnwrap(recorder.createdConnections.last)
+            await connection.enqueueServerBytes(offer)
+            let recovered = await waitUntil {
+                recorder.recorded.count == number + 1 && session.connectionState.isConnected
+            }
+            XCTAssertTrue(recovered)
+            XCTAssertEqual(session.configuration.videoQualityMode, .standard)
+            XCTAssertNotNil(session.highPerformanceFallbackReason)
+        }
+
+        try await expectFallback(onConnection: 1)
+        XCTAssertTrue(session.reconnect(with: configuration))
+        try await expectFallback(onConnection: 3)
+    }
+
+    @MainActor
     func testReconnectWaitsForReplacementInitialFramebufferCoverage() async throws {
         let width: UInt16 = 16
         let height: UInt16 = 8
@@ -1708,6 +1756,53 @@ extension VNCConfigurationTransportTests {
         XCTAssertEqual(greyOnScreen(session), 0x30)
 
         session.disconnect()
+    }
+
+    @MainActor
+    func testVideoUsesTheNewDesktopSizeWhileTheStandardLayerHoldsTheOldPicture() async throws {
+        let first = SuccessfulRFBConnection(name: "Standard", width: 32, height: 8)
+        let second = SuccessfulRFBConnection(name: "Video", width: 16, height: 8)
+        let session = makeLayerSession(first)
+        defer { session.disconnect() }
+        try await session.connect(credentials: VNCCredentials(
+            host: "shape.test", port: 5900, password: ""))
+        await first.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 32, height: 8, byte: 0x40))
+        let oldSize = CGSize(width: 32, height: 8)
+        let shown = await waitUntil { session.framebufferPresenter.presentedPixelSize == oldSize }
+        XCTAssertTrue(shown)
+
+        var fds: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_DGRAM, 0, &fds) == 0 else { return XCTFail("socketpair") }
+        defer {
+            close(fds[0])
+            close(fds[1])
+        }
+        let media = fds[0]
+        var video = session.configuration
+        video.transportProvider = { _, _ in second }
+        video.datagramProvider = { _, _, _ in dup(media) }
+        video.videoQualityMode = .adaptive
+        XCTAssertTrue(session.reconnect(with: video))
+        let connected = await waitUntil {
+            session.serverName == "Video" && session.connectionState.isConnected
+        }
+        XCTAssertTrue(connected)
+        XCTAssertEqual(session.presentedFramebufferSize, oldSize)
+
+        var offer = Data([0, 0, 0, 1])
+        offer.append(Self.rectangleHeader(
+            x: 0, y: 0, width: 0, height: 0, encoding: Encoding.mediaStreamOffer.rawValue))
+        var payload = Data(repeating: 0, count: AppleMediaStreamOffer.wirePayloadSize)
+        payload[3] = 1
+        payload[14] = 0x17
+        payload[15] = 0x0d
+        offer.append(payload)
+        await second.enqueueServerBytes(offer)
+        let started = await waitUntil { session.isHighPerformanceMode }
+        XCTAssertTrue(started)
+        XCTAssertEqual(session.framebufferPresenter.presentedPixelSize, oldSize)
+        XCTAssertEqual(session.presentedFramebufferSize, CGSize(width: 16, height: 8))
     }
 
     /// With a connection goes what was known of the displays. The picture
