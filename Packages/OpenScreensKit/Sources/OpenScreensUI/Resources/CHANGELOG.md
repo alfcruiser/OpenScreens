@@ -12,9 +12,9 @@ Notable changes to OpenScreens. Versions follow
   no sound, shows the Mac's desktop in its own size instead of one that fits
   the screen, and does not encrypt the picture, the clipboard and files you
   send. A session of your own on a Mac somebody else is using ends instead,
-  since Standard would show their screen. OpenScreens Pro takes the limit away. It is
-  bought once, is no subscription, and is there on every iPhone and iPad
-  with the same Apple Account.
+  since Standard would show their screen. OpenScreens Pro takes the limit
+  away: by the month, by the year with 14 free days first, or paid once. It is
+  there on every iPhone and iPad with the same Apple Account.
   [Why, and what else changes](https://github.com/burakgon/OpenScreens#openscreens-pro).
   <!-- only where Pro is sold -->
 - **Nothing is sold in the Mac app.** The iPhone and iPad app comes to the App
@@ -24,7 +24,7 @@ Notable changes to OpenScreens. Versions follow
   and no limit, as before.
   <!-- not where Pro is sold -->
 - **The privacy policy has changed for whoever buys it.** The purchase is
-  recorded with RevenueCat, which keeps count of sales.
+  recorded with RevenueCat, which keeps count of sales and subscriptions.
   [The policy](https://github.com/burakgon/OpenScreens/blob/main/PRIVACY.md#if-you-buy-openscreens-pro)
   says what is in that record. Nothing is sent about anybody who buys
   nothing.
@@ -44,6 +44,12 @@ Notable changes to OpenScreens. Versions follow
 - **What you have open stays open.** On an iPhone or iPad, a text half
   written in Type Text and files being copied in Browse Files were gone when
   the session had to connect again.
+- **Everything in reach on an iPhone.** On most iPhones the red X that ends a
+  session was past the end of its controls, which now stand closer together.
+  The keyboard covered Cancel and Connect while you signed in to a computer,
+  and the card is now above it.
+- **Cancel at the lock is an answer.** With the app locked behind Face ID,
+  Touch ID or a passcode, Cancel brought the same question straight back.
 - **Said once.** In the shortcuts menu for Windows and Linux, Ctrl+Alt+Del
   and Print Screen were written twice, as the name and as the keys.
 

@@ -52,6 +52,24 @@ enum SessionTesting {
         }
     }
 
+    /// Whether the session has a picture, asked for once more where it has
+    /// none. A test about a locked device keeps every session of this process
+    /// from showing anything meanwhile, and what a still screen sent then it
+    /// does not send again.
+    static func hasPicture(_ session: RemoteSession) -> Bool {
+        if session.screenshot() != nil { return true }
+        session.deviceWasUnlocked()
+        return false
+    }
+
+    /// Whether a session is connected and has done what it does then, such as
+    /// keeping the password that was right. It hears of the connection a
+    /// moment after the engine has it, and on a busy computer that is long
+    /// enough for a test to look in between.
+    static func isUp(_ session: RemoteSession) -> Bool {
+        session.phase == .connected && session.connectedAt != nil
+    }
+
     static func computer(port: UInt16, kind: ComputerKind = .other) -> Computer {
         Computer(
             name: "Test", host: "127.0.0.1", port: Int(port), kind: kind,
